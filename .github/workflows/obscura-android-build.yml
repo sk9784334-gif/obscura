@@ -47,6 +47,22 @@ jobs:
           git submodule update --init --recursive --depth 1
           ls third_party/icu/common/icudtl.dat
 
+      - name: Termux v8-patches lagao
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/termux/termux-packages.git /tmp/termux-packages
+          cd /tmp/termux-packages
+          git sparse-checkout set packages/deno/v8-patches
+          cd /tmp/rusty_v8
+          for p in 0001-unset-BINDGEN_EXTRA_CLANG_ARGS-in-v8_s-bindgen \
+                   0002-install-sysroot \
+                   0003-compiler-use-custom-libcxx-for-v8 \
+                   0004-allow-custom-ndk \
+                   0104-skip-android-compiler-builtins; do
+            echo "Applying $p"
+            patch -p1 < "/tmp/termux-packages/packages/deno/v8-patches/$p.patch"
+          done
+          grep -n "android_ndk_version = default_android_ndk_version" build/config/android/config.gni
+
       - name: Build rusty_v8 for Android (Stage 1)
         env:
           V8_FROM_SOURCE: "1"
@@ -55,7 +71,9 @@ jobs:
         run: |
           cd /tmp/rusty_v8
           ln -sfn "$NDK" third_party/android_ndk
-          export EXTRA_GN_ARGS="android_ndk_api_level=${ANDROID_API_LEVEL} android_ndk_root=\"$NDK\" android_ndk_version=\"r27\" use_jumbo_build=true"
+          mkdir -p third_party/android_toolchain
+          ln -sfn "$NDK" third_party/android_toolchain/ndk
+          export EXTRA_GN_ARGS="android_ndk_api_level=${ANDROID_API_LEVEL} android_ndk_root=\"$NDK\" android_ndk_version=\"r27\""
           export BINDGEN_EXTRA_CLANG_ARGS="--target=aarch64-linux-android${ANDROID_API_LEVEL} --sysroot=$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
           export BINDGEN_EXTRA_CLANG_ARGS_AARCH64_LINUX_ANDROID="$BINDGEN_EXTRA_CLANG_ARGS"
           export PATH="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
