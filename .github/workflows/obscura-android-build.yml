@@ -5,14 +5,13 @@ on:
 
 jobs:
   build-android:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 350
     env:
-      V8_FROM_SOURCE: "1"
-      EXTRA_GN_ARGS: 'v8_enable_i18n_support=false android_ndk_version="r27"'
-      CARGO_TERM_COLOR: always
+      ANDROID_API_LEVEL: "24"
+      V8_VERSION: "150.4.0"
     steps:
-      - name: Checkout
+      - name: Checkout Obscura
         uses: actions/checkout@v4
 
       - name: Disk space free karo (V8 source build ko jagah chahiye)
@@ -21,10 +20,10 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/system-images /opt/ghc /usr/local/share/boost || true
           df -h
 
-      - name: System packages (rusty_v8 source build ke liye)
+      - name: System packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y libglib2.0-dev clang libclang-dev pkg-config python3 curl
+          sudo apt-get install -y libglib2.0-dev clang libclang-dev pkg-config python3 curl ninja-build
           echo "LIBCLANG_PATH=$(llvm-config --libdir 2>/dev/null || echo /usr/lib/llvm-18/lib)" >> "$GITHUB_ENV"
 
       - name: Rust + Android target
@@ -34,26 +33,47 @@ jobs:
           rustup target add aarch64-linux-android
           rustc --version
 
-      - name: Android NDK path set karo
+      - name: Android NDK r27d (pinned, runner ke NDK par bharosa nahi)
         run: |
-          if [ -n "$ANDROID_NDK_LATEST_HOME" ]; then
-            echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
-          elif [ -n "$ANDROID_NDK_HOME" ]; then
-            echo "NDK pehle se set hai: $ANDROID_NDK_HOME"
-          else
-            echo "Runner par NDK nahi mila, r27d download kar raha hoon"
-            curl -fsSL -o /tmp/ndk.zip https://dl.google.com/android/repository/android-ndk-r27d-linux.zip
-            unzip -q /tmp/ndk.zip -d "$HOME"
-            echo "ANDROID_NDK_HOME=$HOME/android-ndk-r27d" >> "$GITHUB_ENV"
-          fi
+          curl -fsSL -o /tmp/ndk.zip https://dl.google.com/android/repository/android-ndk-r27d-linux.zip
+          unzip -q /tmp/ndk.zip -d "$HOME"
+          echo "ANDROID_NDK_HOME=$HOME/android-ndk-r27d" >> "$GITHUB_ENV"
+          echo "NDK=$HOME/android-ndk-r27d" >> "$GITHUB_ENV"
+
+      - name: rusty_v8 git clone (submodules ke saath)
+        run: |
+          git clone --depth 1 --branch "v${V8_VERSION}" https://github.com/denoland/rusty_v8.git /tmp/rusty_v8
+          cd /tmp/rusty_v8
+          git submodule update --init --recursive --depth 1
+          ls third_party/icu/common/icudtl.dat
+
+      - name: Build rusty_v8 for Android (Stage 1)
+        env:
+          V8_FROM_SOURCE: "1"
+          PYTHON: python3
+          CARGO_FEATURE_SIMDUTF: "1"
+        run: |
+          cd /tmp/rusty_v8
+          ln -sfn "$NDK" third_party/android_ndk
+          export EXTRA_GN_ARGS="android_ndk_api_level=${ANDROID_API_LEVEL} android_ndk_root=\"$NDK\" android_ndk_version=\"r27\" use_jumbo_build=true"
+          export BINDGEN_EXTRA_CLANG_ARGS="--target=aarch64-linux-android${ANDROID_API_LEVEL} --sysroot=$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          export BINDGEN_EXTRA_CLANG_ARGS_AARCH64_LINUX_ANDROID="$BINDGEN_EXTRA_CLANG_ARGS"
+          export PATH="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          cargo build --release --target aarch64-linux-android -j 2 -vv
+          ls -lh target/aarch64-linux-android/release/gn_out/obj/librusty_v8.a
+          ls -lh target/aarch64-linux-android/release/gn_out/src_binding.rs
 
       - name: cargo-ndk install
         run: cargo install cargo-ndk --locked
 
-      - name: Build — V8 source se, Android ARM64
+      - name: Build Obscura (Stage 2)
+        env:
+          RUSTY_V8_ARCHIVE: /tmp/rusty_v8/target/aarch64-linux-android/release/gn_out/obj/librusty_v8.a
+          RUSTY_V8_SRC_BINDING_PATH: /tmp/rusty_v8/target/aarch64-linux-android/release/gn_out/src_binding.rs
+          RUSTY_V8_ARCHIVE_AARCH64_LINUX_ANDROID: /tmp/rusty_v8/target/aarch64-linux-android/release/gn_out/obj/librusty_v8.a
+          RUSTY_V8_SRC_BINDING_PATH_AARCH64_LINUX_ANDROID: /tmp/rusty_v8/target/aarch64-linux-android/release/gn_out/src_binding.rs
         run: |
-          echo "NDK: $ANDROID_NDK_HOME"
-          cargo ndk -t arm64-v8a build -p obscura-cli --no-default-features --release -j 2
+          cargo ndk -t arm64-v8a --platform ${ANDROID_API_LEVEL} build -p obscura-cli --no-default-features --release -j 2
 
       - name: Binary check
         run: |
