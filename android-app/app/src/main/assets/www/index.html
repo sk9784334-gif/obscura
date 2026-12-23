@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Obscura</title>
+<style>
+  :root {
+    --bg: #f1f3f4; --surface: #ffffff; --chrome: #dfe3e7; --border: #c8cdd2;
+    --text: #202124; --muted: #5f6368; --blue: #1a73e8; --active: #ffffff;
+    --danger: #d93025; --ok: #1e8e3e;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--text); background: var(--bg); }
+  .app { display: flex; flex-direction: column; height: 100vh; }
+  .tabstrip { display: flex; align-items: center; gap: 4px; background: var(--chrome); padding: 6px 8px 0; min-height: 42px; }
+  .brand { display: flex; align-items: center; gap: 7px; font-weight: 600; margin-right: 8px; color: var(--text); }
+  .logo { width: 20px; height: 20px; border: 3px solid var(--text); border-radius: 50%; display: inline-block; position: relative; }
+  .logo::after { content: ""; position: absolute; inset: 3px; border: 2px solid var(--blue); border-radius: 50%; }
+  .tabs { display: flex; flex: 1; overflow-x: auto; gap: 4px; }
+  .tab { background: transparent; border: 0; border-radius: 8px 8px 0 0; padding: 8px 12px; min-width: 110px; max-width: 190px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; cursor: pointer; color: var(--muted); }
+  .tab.active { background: var(--active); color: var(--text); font-weight: 500; }
+  .icon-btn { border: 0; background: transparent; border-radius: 50%; width: 32px; height: 32px; cursor: pointer; color: var(--muted); font-size: 17px; }
+  .icon-btn:hover { background: rgba(0,0,0,.07); }
+  .toolbar { display: flex; align-items: center; gap: 6px; background: var(--active); padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  .omnibox { flex: 1; display: flex; align-items: center; background: var(--bg); border: 1px solid transparent; border-radius: 18px; padding: 0 12px; height: 38px; }
+  .omnibox:focus-within { background: var(--active); border-color: var(--blue); }
+  .omnibox input { flex: 1; border: 0; background: transparent; outline: 0; font: inherit; color: var(--text); }
+  .stealth { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); user-select: none; white-space: nowrap; }
+  .stealth input { accent-color: var(--blue); width: 16px; height: 16px; }
+  .view { flex: 1; overflow: auto; background: var(--active); padding: 16px 20px; }
+  .status { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); background: var(--active); border-top: 1px solid var(--border); padding: 6px 12px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--ok); } .dot.err { background: var(--danger); }
+  .card { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
+  h1, h2, h3 { margin-top: 0; }
+  pre { white-space: pre-wrap; word-break: break-word; background: #f6f8fa; border: 1px solid var(--border); border-radius: 8px; padding: 12px; max-height: 55vh; overflow: auto; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+  img.shot { max-width: 100%; border: 1px solid var(--border); border-radius: 8px; }
+  label { display: block; margin: 8px 0 4px; font-weight: 500; }
+  input[type=text], input[type=number], select { border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; font: inherit; width: 100%; max-width: 420px; }
+  button.primary { background: var(--blue); color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer; font-weight: 500; }
+  button.secondary { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; cursor: pointer; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .muted { color: var(--muted); }
+  .hidden { display: none; }
+  .small { font-size: 12px; }
+  a { color: var(--blue); }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="tabstrip">
+    <div class="brand"><span class="logo"></span>Obscura</div>
+    <div class="tabs" id="tabs"></div>
+    <button class="icon-btn" id="newTab" title="New tab">+</button>
+    <button class="icon-btn" id="settingsBtn" title="Settings">&#9881;</button>
+  </div>
+  <div class="toolbar" id="toolbar">
+    <button class="icon-btn" id="back" title="Back">&#8592;</button>
+    <button class="icon-btn" id="forward" title="Forward">&#8594;</button>
+    <button class="icon-btn" id="reload" title="Reload">&#8635;</button>
+    <form class="omnibox" id="addrForm">
+      <input id="addr" type="text" placeholder="Search or enter address" autocomplete="off" spellcheck="false">
+    </form>
+    <label class="stealth" title="Chrome-like TLS fingerprint impersonation (does not guarantee captcha bypass)">
+      <input type="checkbox" id="stealth" checked>Stealth
+    </label>
+    <button class="icon-btn" id="shotBtn" title="Capture screenshot">&#128247;</button>
+  </div>
+  <div class="view" id="view"></div>
+  <div class="status">
+    <span class="dot" id="dot"></span><span id="statusText">Starting engine…</span>
+    <span style="flex:1"></span>
+    <span class="small muted" id="endpoint">127.0.0.1:8080</span>
+  </div>
+</div>
+<script>
+(function () {
+  const MCP = 'http://127.0.0.1:8080/mcp';
+  const settings = { maxChars: 8000, waitUntil: 'load' };
+  let reqId = 0;
+  let active = 0;
+  let tabs = [{ title: 'New tab', url: '' }];
+
+  const $ = id => document.getElementById(id);
+
+  function nativeCall(name) {
+    try { return window.ObscuraNative ? window.ObscuraNative[name]() : ''; }
+    catch (e) { return ''; }
+  }
+
+  async function rpc(method, params) {
+    const body = { jsonrpc: '2.0', id: ++reqId, method, params: params || {} };
+    const res = await fetch(MCP, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream' },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) throw new Error('MCP HTTP ' + res.status);
+    const text = await res.text();
+    if (text.startsWith('data:')) {
+      for (const line of text.split('\n')) {
+        if (line.startsWith('data:')) {
+          const obj = JSON.parse(line.slice(5).trim());
+          if (obj.id === body.id) return obj;
+        }
+      }
+      throw new Error('No matching MCP response');
+    }
+    return JSON.parse(text);
+  }
+
+  async function callTool(name, args) {
+    const out = await rpc('tools/call', { name, arguments: args || {} });
+    if (out.error) throw new Error(out.error.message);
+    const result = out.result || {};
+    if (result.isError) {
+      const msg = (result.content || []).map(c => c.text || '').join('\n');
+      throw new Error(msg || 'Tool error');
+    }
+    return result.content || [];
+  }
+
+  function textOf(content) {
+    return content.filter(c => c.type === 'text').map(c => c.text).join('\n');
+  }
+
+  function setStatus(text, state) {
+    $('statusText').textContent = text;
+    $('dot').className = 'dot' + (state ? ' ' + state : '');
+  }
+
+  function renderTabs() {
+    const box = $('tabs');
+    box.innerHTML = '';
+    tabs.forEach((t, i) => {
+      const b = document.createElement('button');
+      b.className = 'tab' + (i === active ? ' active' : '');
+      b.textContent = t.title || t.url || 'New tab';
+      b.onclick = () => { active = i; renderTabs(); renderTab(); };
+      box.appendChild(b);
+    });
+  }
+
+  function renderTab() {
+    const t = tabs[active];
+    $('addr').value = t.url || '';
+    $('toolbar').classList.toggle('hidden', t.panel === 'settings' || t.panel === 'about');
+    $('view').innerHTML = '';
+    if (t.panel === 'settings') return renderSettings();
+    if (t.panel === 'about') return renderAbout();
+    if (t.html) { $('view').innerHTML = t.html; return; }
+    $('view').innerHTML = '<div class="card"><h2>' + (t.title || 'Obscura') + '</h2>' +
+      '<p class="muted">Enter a URL above to browse through the local Obscura engine.</p>' +
+      '<p class="small muted">Stealth mode uses a Chrome-like TLS fingerprint. It does not guarantee captcha bypass.</p></div>';
+  }
+
+  function showText(title, text) {
+    const t = tabs[active];
+    t.title = title;
+    t.html = '<div class="card"><h2>' + escapeHtml(title) + '</h2><pre>' + escapeHtml(text) + '</pre></div>';
+    renderTabs(); renderTab();
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  }
+
+  async function navigate(raw) {
+    let url = raw.trim();
+    if (!url) return;
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    const t = tabs[active];
+    t.panel = null; t.url = url; t.html = null; t.history = t.history || []; t.hpos = (t.hpos || 0);
+    setStatus('Loading ' + url + '…');
+    try {
+      await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'obscura-android', version: '1.0' } });
+      const nav = await callTool('browser_navigate', { url, waitUntil: settings.waitUntil });
+      const md = await callTool('browser_markdown', { max_chars: settings.maxChars });
+      const text = textOf(md) || textOf(nav);
+      t.title = url.replace(/^https?:\/\//, '').split('/')[0];
+      t.html = '<div class="card"><div class="small muted">' + escapeHtml(url) + '</div><pre>' + escapeHtml(text) + '</pre></div>';
+      t.history = t.history.slice(0, t.hpos + 1); t.history.push(url); t.hpos = t.history.length - 1;
+      setStatus('Loaded ' + t.title, 'ok');
+    } catch (e) {
+      t.html = '<div class="card"><h2>Navigation failed</h2><pre>' + escapeHtml(String(e.message || e)) + '</pre></div>';
+      setStatus('Navigation failed', 'err');
+    }
+    renderTabs(); renderTab();
+  }
+
+  async function screenshot() {
+    const t = tabs[active];
+    setStatus('Capturing screenshot…');
+    try {
+      const out = await callTool('browser_screenshot', {});
+      const img = out.find(c => c.type === 'image');
+      if (!img) throw new Error('No image returned');
+      t.html = '<div class="card"><h2>Screenshot</h2><img class="shot" src="data:' + img.mimeType + ';base64,' + img.data + '"></div>';
+      setStatus('Screenshot ready', 'ok');
+    } catch (e) {
+      showText('Screenshot failed', String(e.message || e));
+      setStatus('Screenshot failed', 'err');
+    }
+    renderTab();
+  }
+
+  function renderSettings() {
+    const st = nativeCall('engineStatus') || 'unknown';
+    $('view').innerHTML = '<div class="card"><h2>Settings</h2>' +
+      '<label>Engine status</label><pre>' + escapeHtml(st) + '</pre>' +
+      '<label>MCP endpoint (localhost only)</label><input type="text" value="' + MCP + '" readonly>' +
+      '<label>Page text limit (characters)</label><input type="number" id="maxChars" value="' + settings.maxChars + '">' +
+      '<label>Navigation wait condition</label><select id="waitUntil">' +
+      ['load','domcontentloaded','networkidle0'].map(v => '<option' + (v === settings.waitUntil ? ' selected' : '') + '>' + v + '</option>').join('') + '</select>' +
+      '<div class="row" style="margin-top:14px">' +
+      '<button class="primary" id="startEngine">Start engine</button>' +
+      '<button class="secondary" id="restartEngine">Restart engine</button>' +
+      '<button class="secondary" id="stopEngine">Stop engine</button>' +
+      '<button class="secondary" id="viewLog">View engine log</button></div>' +
+      '<div id="logBox" class="hidden"><label>Engine log</label><pre id="logText"></pre></div>' +
+      '<div class="row" style="margin-top:16px"><button class="secondary" id="aboutBtn">About</button></div>' +
+      '</div>';
+    $('maxChars').onchange = e => { settings.maxChars = Math.max(100, Number(e.target.value) || 8000); };
+    $('waitUntil').onchange = e => { settings.waitUntil = e.target.value; };
+    $('startEngine').onclick = () => { nativeCall('startEngine'); setTimeout(() => refreshStatus(), 500); };
+    $('restartEngine').onclick = () => { nativeCall('restartEngine'); setTimeout(() => refreshStatus(), 500); };
+    $('stopEngine').onclick = () => { nativeCall('stopEngine'); setTimeout(() => refreshStatus(), 500); };
+    $('viewLog').onclick = () => { $('logBox').classList.remove('hidden'); $('logText').textContent = nativeCall('engineLog') || '(no log yet)'; };
+    $('aboutBtn').onclick = () => { tabs[active] = { title: 'About', panel: 'about' }; renderTabs(); renderTab(); };
+  }
+
+  function renderAbout() {
+    $('view').innerHTML = '<div class="card"><h2>Obscura</h2>' +
+      '<p>Headless browser engine for AI agents and web automation. Built in Rust with V8, stealth TLS impersonation, and an MCP endpoint.</p>' +
+      '<p class="small muted">Local MCP server: 127.0.0.1:8080 · Stealth mode does not guarantee captcha bypass.</p>' +
+      '<p class="small muted">Developed by Krishna Gupta</p></div>';
+  }
+
+  async function refreshStatus() {
+    const st = nativeCall('engineStatus') || 'starting';
+    setStatus(st, st.startsWith('error') ? 'err' : st.startsWith('running') ? 'ok' : '');
+    try {
+      await rpc('tools/list', {});
+      setStatus('Engine ready · ' + st, 'ok');
+    } catch (e) {
+      if (st.startsWith('running')) setStatus(st + ' · waiting for MCP', '');
+    }
+  }
+
+  $('addrForm').onsubmit = e => { e.preventDefault(); navigate($('addr').value); };
+  $('back').onclick = () => { const t = tabs[active]; if (t.hpos > 0) { t.hpos--; navigate(t.history[t.hpos]); } };
+  $('forward').onclick = () => { const t = tabs[active]; if (t.history && t.hpos < t.history.length - 1) { t.hpos++; navigate(t.history[t.hpos]); } };
+  $('reload').onclick = () => { const t = tabs[active]; if (t.url) navigate(t.url); };
+  $('shotBtn').onclick = screenshot;
+  $('newTab').onclick = () => { tabs.push({ title: 'New tab', url: '' }); active = tabs.length - 1; renderTabs(); renderTab(); };
+  $('settingsBtn').onclick = () => { tabs[active] = { title: 'Settings', panel: 'settings' }; renderTabs(); renderTab(); };
+
+  renderTabs(); renderTab(); refreshStatus();
+  setInterval(refreshStatus, 10000);
+})();
+</script>
+</body>
+</html>

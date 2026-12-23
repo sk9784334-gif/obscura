@@ -1,0 +1,122 @@
+Obscura Phone Test Pack — 23 Dec 2026
+=====================================
+Build: run18 SUCCESS, artifact obscura-android-arm64-stealth-render (92.2 MB)
+Link: https://github.com/sk9784334-gif/obscura/actions/runs/51322402063
+Andar: obscura (126M) + obscura-worker (113M) + libc++_shared.so (1.8M)
+Phone: Realme GT Master Edition (ARM64) — ye binary isi ke liye hai.
+
+SACH PEHLE: Binary ban gaya hai, phone par chalna abhi prove hona hai.
+Ye test wahi prove karega. Stealth = Chrome jaisa TLS fingerprint,
+captcha bypass ki guarantee nahi.
+
+----------------------------------------------------------------
+STEP 1 — Artifact download (phone par)
+----------------------------------------------------------------
+1. Upar wala link Chrome me kholo, GitHub login karo (apna account).
+2. Page ke neeche "Artifacts" me obscura-android-arm64-stealth-render
+   par tap karke download karo. Zip aayegi (~92 MB, Wi-Fi par karo).
+3. Zip Downloads folder me rahegi. Wahi se chalana mat — shared
+   storage (Downloads) se Android program chalane nahi deta (noexec).
+   Isiliye Step 2 me Termux ke andar le jayenge.
+
+----------------------------------------------------------------
+STEP 2 — Termux taiyaar karo
+----------------------------------------------------------------
+Termux Play Store wala purana hai; F-Droid wala lo:
+https://f-droid.org/packages/com.termux/
+Install karke kholo, phir ye command chalao (storage permission do):
+  termux-setup-storage
+  pkg update -y && pkg install -y unzip curl file
+
+----------------------------------------------------------------
+STEP 3 — Binary Termux ke andar rakho
+----------------------------------------------------------------
+Termux me ek-ek karke chalao:
+  mkdir -p ~/obscura && cd ~/obscura
+  unzip -o ~/storage/downloads/obscura-android-arm64-stealth-render.zip
+  ls -lh
+Teeno file dikhni chahiye: obscura, obscura-worker, libc++_shared.so
+Zip ka naam alag ho to ls ~/storage/downloads/ se sahi naam dekho.
+Phir:
+  chmod +x obscura obscura-worker
+  file obscura
+"ELF 64-bit ... ARM aarch64" aana chahiye.
+
+----------------------------------------------------------------
+STEP 4 — Pehla test: --help (binary khulta hai ya nahi)
+----------------------------------------------------------------
+  cd ~/obscura
+  LD_LIBRARY_PATH=$PWD ./obscura --help
+LD_LIBRARY_PATH isiliye hai kyunki libc++_shared.so binary ke saath
+rakhi hai; bina iske "library not found" error aayega.
+Help text aaya = binary phone par chal raha hai. Screenshot bhej do.
+
+Har command me LD_LIBRARY_PATH=$PWD lagana yaad rakho, ya ek baar:
+  export LD_LIBRARY_PATH=$HOME/obscura
+phir seedha ./obscura chalega (sirf isi Termux session ke liye).
+
+----------------------------------------------------------------
+STEP 5 — Fetch test (bina stealth)
+----------------------------------------------------------------
+  ./obscura fetch https://example.com --dump text
+"Example Domain" wala text aana chahiye. Ye prove karega: network,
+TLS, V8 JavaScript, page parse — sab phone par kaam kar raha hai.
+
+----------------------------------------------------------------
+STEP 6 — Fetch test (stealth ON)
+----------------------------------------------------------------
+  ./obscura --stealth fetch https://example.com --dump text
+Ye bhi chalna chahiye. Stealth me BoringSSL wala Chrome-jaisa TLS
+fingerprint use hota hai. Dono ka output screenshot bhej do.
+
+Apni marzi ki ek asal site bhi try karo, jaise:
+  ./obscura --stealth fetch https://en.wikipedia.org/wiki/India --dump text | head -50
+
+----------------------------------------------------------------
+STEP 7 — Screenshot test (render)
+----------------------------------------------------------------
+  ./obscura --stealth fetch https://example.com --screenshot page.png
+  ls -lh page.png
+  cp page.png ~/storage/downloads/
+Phir gallery/Files me Downloads kholkar page.png dekho.
+Page ki tasveer dikhi = screenshot render phone par kaam kar raha hai.
+Woh photo mujhe bhej do, yahi sabse bada saboot hai.
+
+----------------------------------------------------------------
+STEP 8 — MCP server test (agent connection)
+----------------------------------------------------------------
+Termux me chalao (ye chalta rahega, band mat karo):
+  ./obscura --stealth mcp --http --port 8080
+Dusra Termux session kholo (screen left se swipe karke New session):
+  curl -s http://127.0.0.1:8080/ ; echo
+Koi jawab/error JSON aaya matlab MCP server phone par zinda hai.
+Band karne ke liye pehle session me Ctrl+C.
+Note: Termux background me gaya to Android use band kar sakta hai.
+Test ke time Termux khula rakho; battery settings me Termux ko
+"Don't optimize / Unrestricted" kar do to aur pakka rahega.
+App se jodna (127.0.0.1:8080) iske baad ka step hai.
+
+----------------------------------------------------------------
+STEP 9 — CDP test (optional, baad me)
+----------------------------------------------------------------
+  ./obscura serve --stealth --port 9222
+Ye Puppeteer/Playwright wala rasta hai. Abhi zaroori nahi.
+
+----------------------------------------------------------------
+ERROR AAYE TO KYA BHEJNA HAI
+----------------------------------------------------------------
+Poora error text copy karke ya screenshot bhej do, saath me ye batao
+kis step par aaya. Aam error aur matlab:
+- "Permission denied" chalate waqt: file Downloads me hai ya chmod
+  nahi hua. Step 3 dobara karo, binary ~/obscura me hi rakho.
+- "library libc++_shared.so not found": LD_LIBRARY_PATH nahi laga
+  ya .so file saath nahi hai. Step 4 dekho.
+- "Exec format error": galat zip uthayi (mksnapshot wali nahi,
+  obscura-android-arm64-stealth-render wali chahiye).
+- Page khaali/timeout: net check karo, dusri site try karo, exact
+  command aur output bhej do.
+- Termux band ho jana: battery optimization band karo (Step 8 note).
+
+Jo bhi result aaye, screenshot bhej do — pass ho to APK ki taraf
+badhenge, fail ho to error dekhkar fix karunga, tumhe dobara
+batana nahi padega.

@@ -1,0 +1,60 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+def signingProps = new Properties()
+def signingFile = rootProject.file('signing.properties')
+if (signingFile.exists()) {
+    signingFile.withInputStream { signingProps.load(it) }
+}
+
+def propOrEnv = { String name ->
+    return signingProps.getProperty(name) ?: System.getenv(name) ?: ''
+}
+
+def releaseStoreFile = propOrEnv('OBSCURA_STORE_FILE')
+def hasReleaseSigning = !releaseStoreFile.isEmpty() && file(releaseStoreFile).exists()
+
+android {
+    namespace 'com.obscura.agenthub'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.obscura.agenthub'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    signingConfigs {
+        release {
+            if (hasReleaseSigning) {
+                storeFile file(releaseStoreFile)
+                storeType = propOrEnv('OBSCURA_STORE_TYPE') ?: 'PKCS12'
+                storePassword = propOrEnv('OBSCURA_STORE_PASSWORD')
+                keyAlias = propOrEnv('OBSCURA_KEY_ALIAS') ?: 'obscura-release'
+                keyPassword = propOrEnv('OBSCURA_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+        }
+        release {
+            minifyEnabled false
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    packaging { jniLibs { useLegacyPackaging = true } }
+}
+
+dependencies { }

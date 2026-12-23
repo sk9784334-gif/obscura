@@ -1,0 +1,76 @@
+OBSCURA PROJECT — POORA PROMPT (OpenCode ke liye)
+Developer: Krishna Gupta
+Repo: https://github.com/sk9784334-gif/obscura (fork of h4ckf0r0day/obscura, Apache-2.0)
+
+=== PROJECT KYA HAI ===
+Obscura ek Rust headless browser hai AI agents ke liye (MCP + CDP server, --stealth mode).
+Chrome human ke liye hai, Obscura AI agent ke liye hai — lekin Chrome jitna mazboot, full V8 engine, koi compromise nahi, koi demo/prototype nahi, production working system chahiye.
+Asal dikkat: jab AI ko task milta hai to uska browser website security/captcha check par ruk jata hai aur kaam adhoora reh jata hai. Obscura ko agent browsing tez aur kam rukawat wali banani hai. Stealth ka matlab Chrome-jaisa TLS fingerprint hai, captcha bypass ki guarantee nahi — ye baat kabhi jhoothi mat bolna.
+
+=== AB TAK KYA BAN CHUKA HAI (sach, verified) ===
+1. Android ARM64 engine binary BAN GAYA hai aur GitHub Actions run18 SUCCESS hai:
+   https://github.com/sk9784334-gif/obscura/actions/runs/51322402063
+   Workflow v14, commit 0e7d155, kul 9m30s.
+   Artifact: obscura-android-arm64-stealth-render (92.2 MB)
+   Andar: obscura (126M), obscura-worker (113M), libc++_shared.so (1.8M)
+   Teeno ELF64 AArch64 PIE, interpreter /system/bin/linker64.
+   NEEDED libs: libc++_shared, libdl, liblog, libm, libc. libzstd NEEDED nahi (bundled static zstd).
+2. Stealth TLS impersonation (wreq + BoringSSL) aur screenshot render (obscura-render, Page.captureScreenshot) dono binary ke andar hain — binary check me saboot mila: SSL_CTX_new symbol, btls/wreq symbols, captureScreenshot nishan.
+3. V8 engine (150.4.0) Android ke liye compile hokar save hai (run8 artifact rusty-v8-android-complete), cross-mksnapshot cache save hai — ye dobara compile mat karna.
+4. App UI taiyaar hai (Chrome jaisa design, tab strip, address bar, Stealth toggle default ON, agent options Settings me, developer name sirf About ke neeche chhota sa, logo me moon/crescent NAHI, professional English UI, koi Hinglish UI me nahi, koi Termux/Ubuntu install clutter nahi).
+5. Build workflow: .github/workflows/obscura-android-build.yml (v14). Isi ko aage badhana hai, naya sire se mat banana.
+
+=== BUILD KE SABAK (ye galti dobara mat karna) ===
+- crates.io v8 package files exclude karta hai; rusty_v8 git clone + Termux v8-patches wala route hi chalta hai.
+- bindgen ke liye libclang 23 chahiye (18 aur 21 fail hue).
+- BINDGEN_EXTRA_CLANG_ARGS env set hona hi chahiye, warna run_bindgen.py KeyError deta hai.
+- deno_core Android par errno ke liye __errno() branch chahiye (Linux wala __errno_location Android par nahi hai) — workflow me patch laga hai.
+- __clear_cache symbol ke liye chhota C stub + NDK builtins link hota hai — workflow me hai.
+- ZSTD_SYS_USE_PKG_CONFIG env kabhi set mat karna, value "0" bhi nahi — zstd-sys sirf maujoodgi dekhta hai, set hote hi system libzstd wala rasta on ho jata hai aur link fail hota hai.
+- Snapshot check tolerant rakho; FAIL sirf "falling back to host V8 snapshot" warning par.
+- Feature saboot check asal symbol par rakho (SSL_CTX_new), guess kiye prefix par nahi.
+- Har error par: pehle poora analysis, saare sambhav error ek saath fix, phir rerun. Ek-ek error fix karke baar-baar build mat chalao. Library pehle se jodkar rakho, aakhri step par missing mat nikalo.
+
+=== AB KYA KARNA HAI (is kram me) ===
+TASK 1 — PHONE TEST (sabse pehle, iske bina aage mat badho)
+- Run18 artifact download karke asal Android phone (ARM64) par Termux me test karo:
+  unzip ~/obscura me (Downloads se exec nahi hoga, noexec hai), chmod +x, LD_LIBRARY_PATH=$PWD ./obscura --help
+- Fetch test bina stealth, phir --stealth fetch.
+- Screenshot test: page ka screenshot PNG banao aur kholkar dekho.
+- MCP test: ./obscura --stealth mcp --http --port 8080 chalao, dusre session se curl karke tools list aur ek asal browsing task (website kholo, text nikalo, screenshot lo) chalao.
+- MCP --http kis address par bind hota hai (127.0.0.1 ya 0.0.0.0) pakka karo; 0.0.0.0 ho to localhost tak seemit karo.
+- Worker binary engine kaise dhoondhta hai (obscura-worker naam/path) pakka karo — APK ke liye ye jaanna lazmi hai.
+- Jo fail ho, exact error ke saath fix karo. Binary phone par chale bina "ho gaya" mat bolo.
+
+TASK 2 — APK BANAO
+- Android APK jisme engine binary andar pack ho. Android W^X rule: app data folder se binary execute nahi hota, isliye binary ko jniLibs/arm64-v8a/libobscura.so + libobscura_worker.so + libc++_shared.so naam se pack karo, extractNativeLibs=true + useLegacyPackaging, nativeLibraryDir se ProcessBuilder exec, LD_LIBRARY_PATH wahi folder.
+- UI: taiyaar Chrome-jaisi UI WebView me (assets/www/index.html), JS bridge se engine start/stop, MCP 127.0.0.1:8080, cleartext sirf localhost ke liye networkSecurityConfig.
+- Simple Kotlin Activity + WebView + Foreground Service (specialUse type, notification). Compose nahi.
+- minSdk 24, target/compile 34, arm64 only. Permissions: INTERNET, FOREGROUND_SERVICE, POST_NOTIFICATIONS.
+- GitHub Actions se assembleDebug, artifact obscura-apk. APK size andaaza 95-110MB.
+- APK phone me install karke asal test: app khule, engine start ho, website khule, screenshot aaye, agent MCP se jude.
+- Debug APK sirf apne phone ke liye hai; release signing alag step hai, woh baad me.
+
+TASK 3 — AGENT SE ASAL KAAM TEST
+- OpenCode (ya koi coding agent) ko Obscura MCP se jodo.
+- Ek asal task chalao jisme website kholni, padhni, click/type karna aur screenshot lena ho.
+- Stealth ON aur OFF dono me tulna karo: kahan ruka, kahan chala. Sach report do, badha-chadha kar mat bolo.
+
+TASK 4 — WINDOWS / PC BUILD (uske baad)
+- Windows aur Linux ke liye bhi binary release banao taaki coding agent PC par bhi Obscura use kar sake.
+- MCP stdio aur HTTP dono config ka example do jo agent me seedha paste ho jaye.
+
+=== RULES (kabhi mat todo) ===
+1. Demo/prototype/blueprint mat banao. Production matlab asal chalta hua system. Na ban sake to saaf bolo aur asal route do.
+2. Purani bani cheez nayi kehkar mat do. Jo naya manga hai wahi banao.
+3. Feature sirf dikhna nahi chahiye, asal me kaam karna chahiye.
+4. Error aaye to poora analysis pehle, saare sambhav error fix, phir rerun. User se poochho mat, fix karke chala do aur ek line me bata do.
+5. UI professional English, developer-made lage, AI-made nahi. Logo me moon/crescent nahi. Developer naam: Krishna Gupta, sirf About ke neeche chhota sa.
+6. Captcha bypass ki guarantee kabhi mat do.
+7. Password/secret kabhi chat ya code me mat likho.
+8. Har step par saboot do: command output, screenshot, ya test result. Bina saboot "ho gaya" mat bolo.
+9. Samay ka andaaza do to andaaza kaho, pakka vaada mat karo.
+
+=== REPORT KAISE DENA HAI ===
+Har task ke baad chhoti report: kya kiya, saboot kya hai, kya bacha hai, agla kadam kya hai.
+Fail ho to: exact error, wajah, fix, aur naya run link — ek saath.

@@ -1,0 +1,127 @@
+Obscura APK Route Analysis — 23 Dec 2026
+========================================
+State: run18 SUCCESS. Artifact obscura-android-arm64-stealth-render
+92.2MB: obscura 126M, obscura-worker 113M, libc++_shared.so 1.8M.
+ELF64 AArch64 PIE, interpreter /system/bin/linker64,
+NEEDED libc++_shared, libdl, liblog, libm, libc.
+App UI: space obscura-agent-hub (Chrome-like, Stealth toggle ON).
+Goal: ek APK, install karo, app kholo, engine andar chale,
+MCP 127.0.0.1:8080 par, UI WebView me. Demo nahi, asal route.
+
+================================================================
+1. SABSE BADI RUKAWAT AUR USKA HAL (pehle se fix)
+================================================================
+Android 10+ (W^X rule): app apne data folder se program execute
+nahi kar sakta, targetSdk 29+ par ye band hai. Binary ko assets
+se nikaal kar filesDir me rakhkar chalana FAIL hoga.
+Hal (industry ka pakka tareeka): binary ko native library ki
+tarah pack karo —
+  app/src/main/jniLibs/arm64-v8a/libobscura.so        (asli binary)
+  app/src/main/jniLibs/arm64-v8a/libobscura_worker.so
+  app/src/main/jniLibs/arm64-v8a/libc++_shared.so
+Naam lib*.so hona lazmi hai, warna packager chhod dega.
+android:extractNativeLibs="true" + packaging jniLibs
+useLegacyPackaging=true, taaki install par ye files
+nativeLibraryDir me asal file ki tarah niklein. Wahan se
+execute allowed hai (yahi Termux/ffmpeg-kit wala rasta hai).
+ProcessBuilder(nativeLibraryDir + "/libobscura.so", "--stealth",
+"mcp", "--http", "--port", "8080") chalega.
+libc++_shared.so usi folder me hai, linker DT_NEEDED wahi se
+uthayega; phir bhi LD_LIBRARY_PATH=nativeLibraryDir env set
+karna pakka rakho. Worker: engine use apne saath dhoondhta hai
+ya nahi, ye phone test me pata chalega; APK me worker ka path
+env/arg se dene ki taiyaari rakho, aur naam libobscura_worker.so
+hai isliye zarurat pade to engine ko symlink/copy nahi, seedha
+yahi path dena hoga — ye ek khula sawal hai, phone test ke
+baad pakka hoga. (Termux test me dono ek folder me asli naam se
+hain, wahan ye dikkat nahi.)
+
+================================================================
+2. UI KA ROUTE
+================================================================
+Space obscura-agent-hub ka UI HTML/JS hai. Do raste:
+A) Space se UI code export karke app/src/main/assets/www/
+   index.html rakho, WebView me file:///android_asset/www/
+   index.html kholo. JS bridge (addJavascriptInterface) se
+   "engine start/stop/status" native ko bolo; baaki sab UI
+   fetch() se http://127.0.0.1:8080 MCP ko call kare.
+   WebView me cleartext localhost allowed karna hoga:
+   networkSecurityConfig me 127.0.0.1 cleartext permit.
+B) UI dobara Kotlin/Compose me likho — lamba, abhi nahi.
+Route A chuna: UI waisa ka waisa, sirf engine jodne wala
+hissa native. Space se code nikalna parent/builder ka kaam hai;
+workflow assets/www/index.html maujood ho to use lega, na ho to
+chhota status page bana dega taaki APK build ruke nahi — lekin
+asal UI ke bina APK adhoora rahega, ye saaf hai.
+
+================================================================
+3. APP STRUCTURE (simple Activity, Compose nahi)
+================================================================
+Compose/dependency ka jhanjhat abhi nahi: ek Kotlin Activity +
+WebView + Foreground Service. Wajah:
+- Engine lamba chalega; Android background/phantom process
+  killer use maar sakta hai. Foreground Service + notification
+  ("Obscura engine running") process ko zinda rakhta hai.
+- Permissions: INTERNET, FOREGROUND_SERVICE,
+  FOREGROUND_SERVICE_SPECIAL_USE (Android 14+ type lazmi),
+  POST_NOTIFICATIONS (Android 13+ runtime mangna hoga).
+- Service engine process start kare, stdout/stderr log file me,
+  band hone par restart option. Activity sirf WebView dikhaye
+  aur bridge de: startEngine(), stopEngine(), engineStatus().
+- minSdk 24 (binary API24 par bana hai), targetSdk 34,
+  compileSdk 34, arm64-v8a only (abiFilters) — APK chhota aur
+  galat phone par install hi nahi hoga.
+- APK size andaaza: binary 239M raw, zip compression ke baad
+  artifact 92.2MB tha, APK bhi ~95-110MB aayega. Play Store
+  wala 200MB limit ke andar hai, seedha install chalega.
+
+================================================================
+4. BUILD ROUTE (GitHub Actions, workflow taiyaar)
+================================================================
+File: workspace/proactivity/obscura-apk-build.yml
+Fork sk9784334-gif/obscura me .github/workflows/obscura-apk-build.yml
+rakhkar chalana hai. Workflow khud:
+1. Run18 ka artifact download karta hai (download-artifact,
+   run-id 51322402063, token GITHUB_TOKEN) — binary dobara
+   compile nahi hoga, 9 minute bachega.
+2. Teeno file jniLibs me sahi lib*.so naam se rakhta hai,
+   file/readelf se AArch64 PIE verify karta hai.
+3. Android project scaffold karta hai (settings.gradle,
+   build.gradle AGP 8.5.2 + Kotlin 1.9.24, gradle wrapper
+   8.7 gradle se generate, AndroidManifest, MainActivity.kt,
+   EngineService.kt, network security config, assets).
+   Repo me android-app/ pehle se ho to use hi lega, scaffold
+   sirf tab jab na ho — asal code repo me rakhna behtar hai.
+4. setup-java 17, setup-android (SDK 34, build-tools 34.0.0),
+   licenses accept, ./gradlew assembleDebug.
+5. Debug signing (install ke liye kaafi; Play Store ke liye
+   baad me release keystore chahiye hoga, woh alag step hai).
+6. APK verify: aapt dump badging (package, abi), unzip -l me
+   teeno .so, size report. Artifact obscura-apk upload.
+Foreseeable error pehle fix: Java version (AGP8 ko JDK17 lazmi),
+gradle wrapper missing (generate step), SDK license (accept
+step), extractNativeLibs/useLegacyPackaging dono, cleartext
+localhost config, foreground service type Android 14,
+POST_NOTIFICATIONS runtime, abiFilters arm64 only,
+lib naam ka rule, badi file par gradle memory (-Xmx4g).
+
+================================================================
+5. BACHA RISK (saaf)
+================================================================
+- Phone test pehle: binary asal phone par chale bina APK ka
+  matlab nahi. Order: phone test pack -> APK build -> install
+  test -> app se MCP live browsing + screenshot.
+- Worker dhoondhne ka tareeka (upar point 1) phone test se
+  pakka hoga; APK me naam badla hai isliye ye asal risk hai.
+- MCP --http kis address par bind karta hai (127.0.0.1 ya
+  0.0.0.0) phone test me curl se pata chalega. 0.0.0.0 ho to
+  local network par khula rahega, use band/localhost karna
+  hoga — security ke liye ye check lazmi hai.
+- Stealth captcha bypass guarantee nahi deta.
+- Debug APK sirf apne phone ke liye; dusron ko dena ho to
+  release signing + privacy policy alag kaam hai.
+
+Agla kadam: (1) user phone test pack se test kare, screenshot
+bheje. (2) Parent space UI export karke repo android-app/assets
+me rakhe. (3) Workflow fork me daalkar APK build chalaye,
+fail ho to standing order se fix+rerun.

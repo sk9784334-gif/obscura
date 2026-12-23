@@ -1,0 +1,145 @@
+# Obscura APK build — run18 binary ko native lib ki tarah embed karke
+# signed Android APK. Binary dobara compile NAHI hota: run18 artifact download.
+# W^X rule ka hal: binary jniLibs/arm64-v8a/libobscura.so naam se,
+# extractNativeLibs + useLegacyPackaging, nativeLibraryDir se exec.
+# UI: android-app/app/src/main/assets/www/index.html (Chrome-like UI).
+# Release signing: GitHub secrets OBSCURA_KEYSTORE_BASE64,
+# OBSCURA_STORE_PASSWORD, OBSCURA_KEY_PASSWORD (optional; absent ho to
+# sirf debug APK banega).
+name: Obscura APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      engine_run_id:
+        description: "Engine build run id (artifact obscura-android-arm64-stealth-render)"
+        required: true
+        default: "51322402063"
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Engine artifact download (run18)
+        uses: actions/download-artifact@v4
+        with:
+          name: obscura-android-arm64-stealth-render
+          path: engine-out
+          run-id: ${{ inputs.engine_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Engine files verify
+        run: |
+          set -e
+          ls -lh engine-out/
+          test -f engine-out/obscura
+          test -f engine-out/obscura-worker
+          test -f engine-out/libc++_shared.so
+          file engine-out/obscura engine-out/obscura-worker
+          file engine-out/obscura | grep -q "ARM aarch64"
+          file engine-out/obscura | grep -q "pie executable"
+
+      - name: Java 17 (AGP 8 ke liye lazmi)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Android SDK 34
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-34 build-tools;34.0.0 platform-tools"
+
+      - name: Release keystore setup (GitHub secrets se)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.OBSCURA_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.OBSCURA_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.OBSCURA_KEY_PASSWORD }}
+        run: |
+          set -e
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "Release keystore secrets mil gaye — signed release APK banega"
+            echo "$KEYSTORE_BASE64" | base64 -d > android-app/obscura-release.p12
+            test -s android-app/obscura-release.p12
+            cat > android-app/signing.properties <<'EOF'
+          OBSCURA_STORE_TYPE=PKCS12
+          OBSCURA_STORE_FILE=/placeholder
+          OBSCURA_KEY_ALIAS=obscura-release
+          EOF
+            echo "OBSCURA_STORE_FILE=$GITHUB_WORKSPACE/android-app/obscura-release.p12" >> android-app/signing.properties
+            chmod 600 android-app/signing.properties android-app/obscura-release.p12
+          else
+            echo "Release signing secrets set nahi hain — sirf debug APK banega"
+          fi
+
+      - name: Engine binary jniLibs me rakho (lib*.so naam lazmi)
+        run: |
+          set -e
+          D=android-app/app/src/main/jniLibs/arm64-v8a
+          mkdir -p "$D"
+          cp -v engine-out/obscura "$D/libobscura.so"
+          cp -v engine-out/obscura-worker "$D/libobscura_worker.so"
+          cp -v engine-out/libc++_shared.so "$D/libc++_shared.so"
+          chmod +x "$D/libobscura.so" "$D/libobscura_worker.so"
+          ls -lh "$D"
+
+      - name: Gradle wrapper generate (8.7)
+        run: |
+          set -e
+          cd android-app
+          if [ ! -f gradlew ]; then
+            curl -fsSL -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-8.7-bin.zip
+            unzip -q /tmp/gradle.zip -d /tmp
+            /tmp/gradle-8.7/bin/gradle wrapper --gradle-version 8.7
+          fi
+          chmod +x gradlew
+          ./gradlew --version
+
+      - name: APK build (debug + signed release)
+        working-directory: android-app
+        env:
+          OBSCURA_STORE_PASSWORD: ${{ secrets.OBSCURA_STORE_PASSWORD }}
+          OBSCURA_KEY_PASSWORD: ${{ secrets.OBSCURA_KEY_PASSWORD }}
+        run: |
+          set -o pipefail
+          yes | sdkmanager --licenses > /dev/null || true
+          ./gradlew assembleDebug assembleRelease --stacktrace 2>&1 | tee /tmp/apk-build.log
+          ls -lh app/build/outputs/apk/debug/ app/build/outputs/apk/release/
+
+      - name: APK verify (abi, native libs, signature, size)
+        run: |
+          set -e
+          AAPT="$ANDROID_HOME/build-tools/34.0.0/aapt"
+          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          APK=android-app/app/build/outputs/apk/debug/app-debug.apk
+          test -f "$APK"
+          ls -lh "$APK"
+          "$AAPT" dump badging "$APK" | head -20
+          unzip -l "$APK" | grep -E "lib/arm64-v8a|assets/www"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libobscura.so"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libobscura_worker.so"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libc++_shared.so"
+          unzip -l "$APK" | grep -q "assets/www/index.html"
+          mkdir -p dist-apk
+          cp -v "$APK" dist-apk/obscura-agent-hub-debug.apk
+          if [ -f android-app/signing.properties ]; then
+            REL=android-app/app/build/outputs/apk/release/app-release.apk
+            test -f "$REL"
+            "$APKSIGNER" verify --print-certs "$REL"
+            cp -v "$REL" dist-apk/obscura-agent-hub-release.apk
+          fi
+          echo "APK verify OK"
+
+      - name: APK artifact upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: obscura-apk
+          path: dist-apk/
+          if-no-files-found: error

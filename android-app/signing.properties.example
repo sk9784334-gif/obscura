@@ -1,0 +1,11 @@
+# Copy to signing.properties (gitignored) and fill in your release keystore details.
+# On GitHub Actions, set repository secrets instead:
+#   OBSCURA_KEYSTORE_BASE64  (base64 of the .p12/.jks file)
+#   OBSCURA_STORE_PASSWORD
+#   OBSCURA_KEY_PASSWORD
+# Never commit signing.properties or the keystore file.
+OBSCURA_STORE_TYPE=PKCS12
+OBSCURA_STORE_FILE=/absolute/path/to/obscura-release.p12
+OBSCURA_STORE_PASSWORD=
+OBSCURA_KEY_ALIAS=obscura-release
+OBSCURA_KEY_PASSWORD=

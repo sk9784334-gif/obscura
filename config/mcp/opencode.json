@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "obscura": {
+      "type": "local",
+      "command": ["obscura", "--stealth", "mcp"],
+      "enabled": true
+    },
+    "obscura-http": {
+      "type": "remote",
+      "url": "http://127.0.0.1:8080/mcp",
+      "enabled": false
+    }
+  }
+}
