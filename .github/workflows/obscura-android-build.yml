@@ -1,4 +1,33 @@
 # Obscura Android ARM64 build v13 — run15 -lzstd fix
+# Run15 (v12, stealth+render) FAIL sirf final link par:
+# ld.lld: error: unable to find library -lzstd (dono binary).
+# Root cause: zstd-sys build.rs env var ki sirf MAUJOODGI
+# dekhta hai (env::var_os(...).is_some()), value nahi. v12 me
+# ZSTD_SYS_USE_PKG_CONFIG="0" set karne se hi system libzstd
+# (pkg-config) wala rasta ON ho gaya, bundled zstd bana hi
+# nahi, aur Android sysroot me libzstd hai nahi.
+# Fix v13: woh env var bilkul HATA diya + run me explicit
+# unset aur assert, taaki bundled zstd cc se static bane.
+# Binary check me libzstd NEEDED guard bhi joda.
+# Baaki sab v12 jaisa: --features stealth,render ON,
+# V8 artifact run8 reuse, cross-mksnapshot cache, deno errno
+# patch, clear_cache stub + builtins, alias fix, tolerant
+# snapshot check.
+# Naye native hisse aur unke fix (analysis v12 me poora):
+#  - btls-sys 0.5.6: BoringSSL cmake se banta hai, Android
+#    support build script me built-in hai (ANDROID_NDK_HOME
+#    chahiye, ANDROID_ABI=arm64-v8a + NDK toolchain file khud
+#    lagata hai, prefix-symbols ke liye NDK llvm-nm/objcopy).
+#    Host deps: cmake, ninja, perl, go, clang, libclang-dev,
+#    llvm-dev (bindgen runtime), git (patch apply).
+#  - zstd-sys: cc se bundled zstd, CC_aarch64_linux_android
+#    explicit. ZSTD_SYS_USE_PKG_CONFIG set hi NAHI karna:
+#    var maujood hote hi (value kuchh bhi ho) system libzstd
+#    wala rasta on ho jata hai (run15 ka sabak).
+#  - render: pure Rust (tiny-skia, cosmic-text, resvg, image),
+#    fonts embedded, fontconfig OFF, koi system lib nahi.
+#  - BoringSSL c++_shared STL + -lc++ link: libc++_shared.so
+#    NEEDED aayega, binary check use dist me copy karta hai.
 name: Obscura Android ARM64
 
 on:
@@ -20,12 +49,14 @@ jobs:
         with:
           path: mksnapshot-out
           key: obscura-mksnapshot-150.4.0-android-arm64-api24-ndk27d-v1
+
       - name: Disk space check
         if: steps.mkcache.outputs.cache-hit != 'true'
         run: |
           df -h /
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android || true
           df -h /
+
       - name: libclang 23 install (apt.llvm.org)
         if: steps.mkcache.outputs.cache-hit != 'true'
         run: |
@@ -36,6 +67,7 @@ jobs:
           sudo ./llvm.sh 23
           sudo apt-get install -y clang-23 libclang-23-dev
           echo "LIBCLANG_PATH=/usr/lib/llvm-23/lib" >> "$GITHUB_ENV"
+
       - name: Rust + Android target
         if: steps.mkcache.outputs.cache-hit != 'true'
         run: |
@@ -43,6 +75,7 @@ jobs:
           rustup default stable
           rustup target add aarch64-linux-android
           rustc --version
+
       - name: Android NDK r27d (pinned)
         if: steps.mkcache.outputs.cache-hit != 'true'
         run: |
@@ -50,6 +83,7 @@ jobs:
           unzip -q /tmp/ndk.zip -d "$HOME"
           echo "ANDROID_NDK_HOME=$HOME/android-ndk-r27d" >> "$GITHUB_ENV"
           echo "NDK=$HOME/android-ndk-r27d" >> "$GITHUB_ENV"
+
       - name: rusty_v8 git clone (submodules ke saath)
         if: steps.mkcache.outputs.cache-hit != 'true'
         run: |
@@ -58,6 +92,7 @@ jobs:
           git submodule update --init --recursive --depth 1
           ls third_party/icu/common/icudtl.dat
           ls src/binding.hpp
+
       - name: Termux v8-patches lagao
         if: steps.mkcache.outputs.cache-hit != 'true'
         run: |
@@ -73,6 +108,10 @@ jobs:
             echo "Applying $p"
             patch -p1 < "/tmp/termux-packages/packages/deno/v8-patches/$p.patch"
           done
+
+      # build.rs patch: ninja target rusty_v8 (poora V8) ki jagah sirf
+      # clang_x64_v8_arm64/mksnapshot, aur bindgen skip (bindings
+      # pehle se save hain). Dono replace count assert ke saath.
       - name: build.rs patch (sirf mksnapshot target)
         if: steps.mkcache.outputs.cache-hit != 'true'
         run: |
@@ -91,6 +130,9 @@ jobs:
           print("mksnapshot patch lag gaya")
           PY
           grep -n "clang_x64_v8_arm64/mksnapshot" build.rs
+
+      # Cargo ka link step fail ho sakta hai (librusty_v8.a yahan nahi
+      # ban raha) — asal check mksnapshot binary ka hona hai.
       - name: Cross-mksnapshot banao (gn gen + ninja mksnapshot)
         if: steps.mkcache.outputs.cache-hit != 'true'
         env:
@@ -105,6 +147,10 @@ jobs:
           export EXTRA_GN_ARGS="android_ndk_api_level=${ANDROID_API_LEVEL} android_ndk_root=\"$NDK\" android_ndk_version=\"r27\""
           SYSROOT="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
           RES=$(/usr/lib/llvm-23/bin/clang -print-resource-dir)
+          # Zaroori: Termux patch 0001 GN run_bindgen.py me
+          # del os.environ["BINDGEN_EXTRA_CLANG_ARGS"] karta hai;
+          # env set na ho to KeyError se ninja rukta hai (run10).
+          # Ye v5 ka proven value hai (run7/8 isi se aage badhe).
           export BINDGEN_EXTRA_CLANG_ARGS="--target=aarch64-linux-android${ANDROID_API_LEVEL} --sysroot=$SYSROOT -isystem$SYSROOT/usr/include -isystem$SYSROOT/usr/include/aarch64-linux-android -isystem$RES/include"
           export BINDGEN_EXTRA_CLANG_ARGS_AARCH64_LINUX_ANDROID="$BINDGEN_EXTRA_CLANG_ARGS"
           test -n "$BINDGEN_EXTRA_CLANG_ARGS"
@@ -122,12 +168,14 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/mksnapshot-out"
           cp -v "$MK" "$GITHUB_WORKSPACE/mksnapshot-out/mksnapshot"
           ls -lh "$GITHUB_WORKSPACE/mksnapshot-out/"
+
       - name: mksnapshot cache save
         if: steps.mkcache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: mksnapshot-out
           key: obscura-mksnapshot-150.4.0-android-arm64-api24-ndk27d-v1
+
       - name: mksnapshot artifact upload
         uses: actions/upload-artifact@v4
         with:
@@ -145,6 +193,14 @@ jobs:
     steps:
       - name: Checkout Obscura
         uses: actions/checkout@v4
+
+      # Stealth (BoringSSL) host deps official CI jaisi:
+      # cmake + clang + libclang-dev + llvm-dev (bindgen),
+      # saath me ninja/perl/go/git jo BoringSSL cmake aur
+      # btls-sys patch step ko chahiye. libssl-dev NAHI:
+      # openssl-sys tree me hai hi nahi, host OpenSSL ghusana
+      # sirf confusion hai. NASM bhi nahi: woh Windows x86 ke
+      # liye hai, aarch64 asm pregenerated/perlasm se banta hai.
       - name: Host build deps (glib + BoringSSL toolchain)
         run: |
           set -e
@@ -154,9 +210,12 @@ jobs:
             clang libclang-dev llvm-dev
           cmake --version | head -1
           ninja --version
+          perl --version | head -2 | tail -1
           go version
           clang --version | head -1
           ls /usr/lib/llvm-*/lib/libclang.so
+          git --version
+
       - name: Complete V8 artifact download (run 8)
         uses: actions/download-artifact@v4
         with:
@@ -164,11 +223,13 @@ jobs:
           path: v8-out
           run-id: ${{ env.V8_COMPLETE_RUN_ID }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Cross-mksnapshot download
         uses: actions/download-artifact@v4
         with:
           name: cross-mksnapshot-arm64
           path: mksnapshot-out
+
       - name: Preflight — files, arch, env saaf hai ya nahi
         run: |
           set -e
@@ -177,6 +238,8 @@ jobs:
           test -f v8-out/src_binding.rs
           test -f mksnapshot-out/mksnapshot
           file v8-out/librusty_v8.a mksnapshot-out/mksnapshot
+          # Generic/suffixed V8 env bilkul nahi hona chahiye: yahi run9
+          # ki wajah thi. Sirf RUSTY_V8_MIRROR chalega.
           for v in RUSTY_V8_ARCHIVE RUSTY_V8_SRC_BINDING_PATH \
                    RUSTY_V8_ARCHIVE_AARCH64_LINUX_ANDROID \
                    RUSTY_V8_SRC_BINDING_PATH_AARCH64_LINUX_ANDROID \
@@ -184,6 +247,10 @@ jobs:
             if [ -n "${!v:-}" ]; then echo "GALAT ENV SET HAI: $v"; exit 1; fi
           done
           echo "Preflight OK"
+
+      # Mirror directory: build.rs target ke naam se file uthata hai.
+      # Android = hamara archive, host = official prebuilt (simdutf
+      # feature deno_core se aata hai, suffix _simdutf pakka hai).
       - name: V8 mirror banao (host + android alag-alag)
         run: |
           set -e
@@ -200,6 +267,9 @@ jobs:
           gzip -t "$M/librusty_v8_simdutf_release_x86_64-unknown-linux-gnu.a.gz"
           ls -lh "$M"
           sha256sum "$M"/*
+
+      # Alias fix dono bindings par (android generated + host official,
+      # jo pehle se sahi ho wahan kuch nahi badlega), grep verify.
       - name: Binding naam alias fix (dono files)
         run: |
           set -e
@@ -229,6 +299,9 @@ jobs:
           PY
           grep -l "v8_String_WriteFlags_kNullTerminate" v8-mirror/v*/src_binding_*.rs
           grep -l "v8_String_WriteFlags_kReplaceInvalidUtf8" v8-mirror/v*/src_binding_*.rs
+
+      # obscura-js build.rs yahi path dhoondhta hai. Pehle se rakho,
+      # warna host-arch snapshot fallback phone par crash karega.
       - name: Cross-mksnapshot sahi jagah rakho
         run: |
           set -e
@@ -238,20 +311,30 @@ jobs:
           chmod +x "$D/mksnapshot"
           test -x "$D/mksnapshot"
           file "$D/mksnapshot"
+
       - name: Rust + Android target
         run: |
           rustup toolchain install stable
           rustup default stable
           rustup target add aarch64-linux-android
           rustc --version
+
       - name: Android NDK r27d (pinned)
         run: |
           curl -fsSL -o /tmp/ndk.zip https://dl.google.com/android/repository/android-ndk-r27d-linux.zip
           unzip -q /tmp/ndk.zip -d "$HOME"
           echo "ANDROID_NDK_HOME=$HOME/android-ndk-r27d" >> "$GITHUB_ENV"
           echo "NDK=$HOME/android-ndk-r27d" >> "$GITHUB_ENV"
+
       - name: cargo-ndk install (pinned)
         run: cargo install cargo-ndk --version 4.1.2 --locked
+
+      # Feature graph preflight v12: stealth+render ON hai, to
+      # wreq/btls-sys/zstd-sys (stealth) aur image/tiny-skia/
+      # cosmic-text/resvg (render) tree me HONE chahiye. Na hon
+      # to feature chup-chaap off hai, build bekaar hai — fail.
+      # openssl-sys NAHI hona chahiye (prefix-symbols ke bawjud
+      # doosra OpenSSL ghusna galat hai).
       - name: Preflight — cargo tree feature check (stealth+render)
         run: |
           set -e
@@ -265,14 +348,19 @@ jobs:
                       tiny-skia cosmic-text swash resvg usvg wuff ureq \
                       obscura-render v8 deno_core ring; do
             if ! grep -q "^$want " /tmp/tree.txt; then
-              echo "GALAT: $want tree me NAHI hai"; exit 1
+              echo "GALAT: $want tree me NAHI hai, feature off lagta hai"; exit 1
             fi
             grep "^$want " /tmp/tree.txt | head -1
           done
           if grep -q "^openssl-sys " /tmp/tree.txt; then
             echo "GALAT: openssl-sys tree me hai"; exit 1
           fi
-          echo "Tree preflight OK"
+          echo "Tree preflight OK: stealth+render dono tree me hain"
+
+      # deno_core Android errno fix (run11). cargo fetch tree
+      # preflight me ho chuka hai, registry source maujood hai.
+      # Patch count assert ke saath; host build par cfg ki wajah
+      # se koi asar nahi.
       - name: deno_core Android errno patch + platform scan
         run: |
           set -e
@@ -305,6 +393,11 @@ jobs:
           grep -rn 'target_os = "linux"' ~/.cargo/registry/src/*/deno_core-0.412.0/uv_compat ~/.cargo/registry/src/*/deno_core-0.412.0/src 2>/dev/null | head -40 || true
           echo "--- scan: baaki crates compile_error ---"
           grep -rln "compile_error!" ~/.cargo/registry/src/*/*/src 2>/dev/null | head -30 || true
+
+      # __clear_cache stub + NDK builtins (run12 link fix).
+      # Stub compiler-rt clear_cache.c (AArch64) jaisa hai:
+      # CTR_EL0 se DminLine/IminLine, dc cvau se D-cache clean to
+      # PoU, dsb ish, ic ivau se I-cache invalidate, dsb+isb.
       - name: clear_cache stub + builtins taiyaar karo
         run: |
           set -e
@@ -347,6 +440,28 @@ jobs:
           echo "--- scan: V8 archive undefined symbols (builtin type) ---"
           "$NM" -u v8-out/librusty_v8.a 2>/dev/null | grep -oE "__[a-zA-Z0-9_]+" \
             | sort -u | head -60 || true
+
+      # RUSTY_V8_MIRROR hi ekmatra V8 env hai. Target rustflags sirf
+      # android link ke liye (-llog V8 android logging ke liye),
+      # host build-script link par asar nahi padega.
+      # clear_cache.o + builtins.a link-arg se (run12 fix).
+      # Stealth+render build env:
+      # - ANDROID_NDK_HOME: btls-sys Android cmake + prefix
+      #   symbols (llvm-nm/objcopy) ke liye lazmi hai, na ho to
+      #   build script panic "Please set ANDROID_NDK_HOME".
+      # - CC/CXX/AR target vars: zstd-sys (cc), ring aur
+      #   btls-sys (CMAKE_C_COMPILER) teeno yahi padhte hain.
+      #   cargo-ndk bhi yahi set karta hai, explicit rakhna
+      #   pakka karta hai ki host gcc kabhi na uthe.
+      # - LIBCLANG_PATH + BINDGEN_EXTRA_CLANG_ARGS: btls-sys
+      #   bindgen ko host libclang aur Android target/sysroot
+      #   dono milein. Stage2 me bindgen sirf btls-sys chalata
+      #   hai (V8 prebuilt mirror se aata hai).
+      # - ZSTD_SYS_USE_PKG_CONFIG bilkul set NAHI: zstd-sys
+      #   build.rs sirf var ki maujoodgi dekhta hai, "0" par bhi
+      #   system libzstd dhundta hai (run15 fail yahi tha).
+      #   Var na ho to bundled zstd cc se static banta hai.
+      # - CMAKE_GENERATOR=Ninja: BoringSSL cmake tez chalega.
       - name: Build Obscura stealth+render (mirror + cross snapshot)
         env:
           RUSTY_V8_MIRROR: ${{ github.workspace }}/v8-mirror
@@ -368,24 +483,32 @@ jobs:
           LIBCLANG_DIR=$(dirname "$(ls /usr/lib/llvm-*/lib/libclang.so | sort -V | tail -1)")
           export LIBCLANG_PATH="$LIBCLANG_DIR"
           export BINDGEN_EXTRA_CLANG_ARGS="--target=aarch64-linux-android${ANDROID_API_LEVEL} --sysroot=$SYSROOT"
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
+          echo "CC=$CC_aarch64_linux_android"
+          echo "LIBCLANG_PATH=$LIBCLANG_PATH"
+          echo "BINDGEN_EXTRA_CLANG_ARGS=$BINDGEN_EXTRA_CLANG_ARGS"
           unset ZSTD_SYS_USE_PKG_CONFIG
           if [ -n "${ZSTD_SYS_USE_PKG_CONFIG+x}" ]; then
-            echo "GALAT: ZSTD_SYS_USE_PKG_CONFIG set hai"
+            echo "GALAT: ZSTD_SYS_USE_PKG_CONFIG set hai, system libzstd wala rasta on ho jayega"
             exit 1
           fi
-          echo "bundled zstd static banega"
+          echo "ZSTD_SYS_USE_PKG_CONFIG unset hai: bundled zstd static banega"
           cargo ndk -t arm64-v8a --platform ${ANDROID_API_LEVEL} build \
-            -p obscura-cli --no-default-features --features stealth,render --release --locked -j 2 \
+            -p obscura-cli --no-default-features --features stealth,render \
+            --release --locked -j 2 \
             2>&1 | tee /tmp/build.log
-          echo "--- snapshot check ---"
-          grep -E "cross-mksnapshot|Cross-compiled snapshot" /tmp/build.log || echo "WARNING: snapshot line log me nahi mili (fail nahi)"
+          echo "--- snapshot check (tolerant, v11) ---"
+          grep -E "cross-mksnapshot|Cross-compiled snapshot" /tmp/build.log || echo "WARNING: snapshot pattern log me nahi mila (sirf jaankari, fail nahi)"
           if grep -q "falling back to host V8 snapshot" /tmp/build.log; then
             echo "GALAT: host snapshot fallback hua, phone par crash hoga"
-            tail -50 /tmp/build.log
+            echo "--- build log tail (fail saboot) ---"
+            tail -50 /tmp/build.log || true
             exit 1
           fi
-          tail -30 /tmp/build.log
-          echo "Snapshot check pass"
+          echo "Snapshot check pass: host fallback warning nahi mili"
+          echo "--- build log tail ---"
+          tail -30 /tmp/build.log || true
+
       - name: Binary check (dono, PIE, NEEDED libs)
         run: |
           set -e
@@ -403,27 +526,46 @@ jobs:
           mkdir -p dist
           cp -v target/aarch64-linux-android/release/obscura dist/
           cp -v target/aarch64-linux-android/release/obscura-worker dist/
+          # BoringSSL c++_shared STL se banta hai aur btls-sys
+          # -lc++ link karta hai, isliye libc++_shared.so NEEDED
+          # aana tay jaisa hai. Dono binary check karke .so dist
+          # me rakho, warna phone par binary khulega hi nahi.
+          # Phone par chalate waqt .so binary ke saath rakhna aur
+          # LD_LIBRARY_PATH usi folder par set karna hoga.
           if "$READELF" -d dist/obscura dist/obscura-worker | grep -q "libc++_shared"; then
             cp -v "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" dist/
             echo "libc++_shared.so saath rakha"
           else
             echo "libc++_shared NEEDED nahi hai"
           fi
+          # Feature saboot: prefix-symbols wale BoringSSL symbol
+          # (btls_sys_*) aur screenshot render ka nishan binary
+          # me hona chahiye. Na mile to feature asal me on nahi
+          # hua, jhootha pass mat do — fail karo.
           NM="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          echo "--- BoringSSL prefix symbol check ---"
           "$NM" dist/obscura 2>/dev/null | grep -m3 "btls_sys_" || true
           if ! "$NM" dist/obscura 2>/dev/null | grep -q "btls_sys_"; then
-            echo "GALAT: btls_sys_ symbol nahi mila"; exit 1
-          fi
-          if ! strings dist/obscura | grep -q "captureScreenshot"; then
-            echo "GALAT: captureScreenshot nahi mila"; exit 1
-          fi
-          echo "Feature saboot OK"
-          if "$READELF" -d dist/obscura dist/obscura-worker | grep -q "libzstd"; then
-            echo "GALAT: libzstd NEEDED hai"
+            echo "GALAT: btls_sys_ symbol nahi mila, stealth BoringSSL binary me nahi hai"
             exit 1
           fi
-          echo "libzstd NEEDED nahi hai"
+          echo "--- screenshot render nishan check ---"
+          if ! strings dist/obscura | grep -q "captureScreenshot"; then
+            echo "GALAT: captureScreenshot nishan nahi mila, render binary me nahi hai"
+            exit 1
+          fi
+          strings dist/obscura | grep -m2 "captureScreenshot" || true
+          echo "Feature saboot OK: BoringSSL prefix symbol + captureScreenshot dono mile"
+          # zstd bundled static hona chahiye: libzstd.so NEEDED
+          # aaya matlab system lib ghus gayi, phone par nahi
+          # milegi — fail karo (run15 wala khatra).
+          if "$READELF" -d dist/obscura dist/obscura-worker | grep -q "libzstd"; then
+            echo "GALAT: libzstd NEEDED hai, bundled static zstd nahi bana"
+            exit 1
+          fi
+          echo "libzstd NEEDED nahi hai: bundled static zstd pakka"
           ls -lh dist/
+
       - name: Binary artifact upload
         uses: actions/upload-artifact@v4
         with:
