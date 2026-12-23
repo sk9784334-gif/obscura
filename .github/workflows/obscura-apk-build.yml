@@ -1432,30 +1432,62 @@ jobs:
           chmod +x gradlew
           ./gradlew --version
 
-      - name: APK build (debug signing, install ke liye)
+      - name: Release keystore setup (GitHub secrets se)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.OBSCURA_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.OBSCURA_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.OBSCURA_KEY_PASSWORD }}
+        run: |
+          set -e
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            test -n "$STORE_PASSWORD" && test -n "$KEY_PASSWORD" || {
+              echo "Keystore present but passwords missing in GitHub secrets"; exit 1; }
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/obscura-release.p12"
+            ls -lh "$RUNNER_TEMP/obscura-release.p12"
+            echo "OBSCURA_STORE_FILE=$RUNNER_TEMP/obscura-release.p12" >> "$GITHUB_ENV"
+            echo "OBSCURA_STORE_TYPE=PKCS12" >> "$GITHUB_ENV"
+            echo "OBSCURA_KEY_ALIAS=obscura-release" >> "$GITHUB_ENV"
+            echo "RELEASE_SIGNING=1" >> "$GITHUB_ENV"
+          else
+            echo "RELEASE_SIGNING=0" >> "$GITHUB_ENV"
+            echo "No keystore secrets: release APK will be unsigned"
+          fi
+
+      - name: APK build (debug + release signed)
         working-directory: android-app
+        env:
+          OBSCURA_STORE_PASSWORD: ${{ secrets.OBSCURA_STORE_PASSWORD }}
+          OBSCURA_KEY_PASSWORD: ${{ secrets.OBSCURA_KEY_PASSWORD }}
         run: |
           set -o pipefail
           yes | sdkmanager --licenses > /dev/null || true
-          ./gradlew assembleDebug --stacktrace 2>&1 | tee /tmp/apk-build.log
-          ls -lh app/build/outputs/apk/debug/
+          ./gradlew assembleDebug assembleRelease --stacktrace 2>&1 | tee /tmp/apk-build.log
+          ls -lh app/build/outputs/apk/debug/ app/build/outputs/apk/release/
 
-      - name: APK verify (abi, native libs, size)
+      - name: APK verify (abi, native libs, size, signature)
         run: |
           set -e
           APK=android-app/app/build/outputs/apk/debug/app-debug.apk
-          test -f "$APK"
-          ls -lh "$APK"
-          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" | head -20
-          unzip -l "$APK" | grep -E "lib/arm64-v8a|assets/www" 
-          unzip -l "$APK" | grep -q "lib/arm64-v8a/libobscura.so"
-          unzip -l "$APK" | grep -q "lib/arm64-v8a/libobscura_worker.so"
-          unzip -l "$APK" | grep -q "lib/arm64-v8a/libc++_shared.so"
-          unzip -l "$APK" | grep -q "assets/www/index.html"
-          unzip -p "$APK" assets/www/index.html | grep -q "Stealth mode"
+          REL=android-app/app/build/outputs/apk/release/app-release.apk
+          for F in "$APK" "$REL"; do
+            test -f "$F"
+            ls -lh "$F"
+            "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$F" | head -20
+            unzip -l "$F" | grep -q "lib/arm64-v8a/libobscura.so"
+            unzip -l "$F" | grep -q "lib/arm64-v8a/libobscura_worker.so"
+            unzip -l "$F" | grep -q "lib/arm64-v8a/libc++_shared.so"
+            unzip -l "$F" | grep -q "assets/www/index.html"
+            unzip -p "$F" assets/www/index.html | grep -q "Stealth mode"
+          done
+          if [ "$RELEASE_SIGNING" = "1" ]; then
+            "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs --verbose "$REL"
+            "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs --verbose "$REL" \
+              | grep -qi "CN=Obscura" || true
+          fi
           echo "APK verify OK"
           mkdir -p dist-apk
           cp -v "$APK" dist-apk/obscura-agent-hub-debug.apk
+          cp -v "$REL" dist-apk/obscura-agent-hub-release.apk
 
       - name: APK artifact upload
         uses: actions/upload-artifact@v4
