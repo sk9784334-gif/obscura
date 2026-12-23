@@ -1,13 +1,19 @@
-# Obscura Android ARM64 build v6 — binding naam fix + sirf Stage2
-# Run #8 (51266168673): stage1-bindings SUCCESS, libclang23 fix kaam
-# kar gaya, src_binding.rs ban gaya, artifact rusty-v8-android-complete
-# save hai. Stage2 fail sirf 2 naam mismatch par:
-#   v8 crate dhoondhta hai v8_String_WriteFlags_kNullTerminate aur
-#   v8_String_WriteFlags_kReplaceInvalidUtf8, generated bindings me
-#   ye WriteFlags_kNullTerminate / WriteFlags_kReplaceInvalidUtf8 bane.
-# v6: complete artifact download, src_binding.rs me alias constants
-# jodo (purane naam bhi rakho), grep verify, phir Obscura build.
-# V8 compile/bindgen dobara NAHI chalega.
+# Obscura Android ARM64 build v7 — deep preflight fix, ek saath sab
+# Run #9 (v6) fail: generic RUSTY_V8_ARCHIVE/RUSTY_V8_SRC_BINDING_PATH
+# host x86_64 build-script link ko bhi ARM64 archive de gaya.
+# v8 150.4.0 build.rs target-suffixed env padhta HI NAHI (source check:
+# sirf RUSTY_V8_ARCHIVE, RUSTY_V8_MIRROR, RUSTY_V8_SRC_BINDING_PATH).
+# v7 fix: RUSTY_V8_MIRROR = local directory. build.rs mirror se
+# target ke hisaab se file chunta hai:
+#   librusty_v8_simdutf_release_<target>.a.gz
+#   src_binding_simdutf_release_<target>.rs
+# Android file = hamara save hua archive, host file = official prebuilt.
+# Dusra bada risk: obscura-js snapshot. Cross build me build.rs
+# target/.../release/gn_out/clang_x64_v8_arm64/mksnapshot dhoondhta hai;
+# na mile to host-arch snapshot fallback jo phone par crash karega.
+# Job1 wahi cross-mksnapshot banata hai (sirf ninja mksnapshot target,
+# poora V8 nahi), Job2 use sahi jagah rakhkar build karta hai aur
+# log me fallback warning na hona verify karta hai.
 name: Obscura Android ARM64
 
 on:
@@ -15,18 +21,154 @@ on:
 
 env:
   ANDROID_API_LEVEL: "24"
+  V8_VERSION: "150.4.0"
   V8_COMPLETE_RUN_ID: "51266168673"
 
 jobs:
-  stage2-obscura:
+  cross-mksnapshot:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 300
+    steps:
+      - name: mksnapshot cache check
+        id: mkcache
+        uses: actions/cache/restore@v4
+        with:
+          path: mksnapshot-out
+          key: obscura-mksnapshot-150.4.0-android-arm64-api24-ndk27d-v1
+
+      - name: Disk space check
+        if: steps.mkcache.outputs.cache-hit != 'true'
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android || true
+          df -h /
+
+      - name: libclang 23 install (apt.llvm.org)
+        if: steps.mkcache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libglib2.0-dev pkg-config python3 curl ninja-build wget lsb-release software-properties-common gnupg
+          wget -q https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 23
+          sudo apt-get install -y clang-23 libclang-23-dev
+          echo "LIBCLANG_PATH=/usr/lib/llvm-23/lib" >> "$GITHUB_ENV"
+
+      - name: Rust + Android target
+        if: steps.mkcache.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install stable
+          rustup default stable
+          rustup target add aarch64-linux-android
+          rustc --version
+
+      - name: Android NDK r27d (pinned)
+        if: steps.mkcache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o /tmp/ndk.zip https://dl.google.com/android/repository/android-ndk-r27d-linux.zip
+          unzip -q /tmp/ndk.zip -d "$HOME"
+          echo "ANDROID_NDK_HOME=$HOME/android-ndk-r27d" >> "$GITHUB_ENV"
+          echo "NDK=$HOME/android-ndk-r27d" >> "$GITHUB_ENV"
+
+      - name: rusty_v8 git clone (submodules ke saath)
+        if: steps.mkcache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "v${V8_VERSION}" https://github.com/denoland/rusty_v8.git /tmp/rusty_v8
+          cd /tmp/rusty_v8
+          git submodule update --init --recursive --depth 1
+          ls third_party/icu/common/icudtl.dat
+          ls src/binding.hpp
+
+      - name: Termux v8-patches lagao
+        if: steps.mkcache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/termux/termux-packages.git /tmp/termux-packages
+          cd /tmp/termux-packages
+          git sparse-checkout set packages/deno/v8-patches
+          cd /tmp/rusty_v8
+          for p in 0001-unset-BINDGEN_EXTRA_CLANG_ARGS-in-v8_s-bindgen \
+                   0002-install-sysroot \
+                   0003-compiler-use-custom-libcxx-for-v8 \
+                   0004-allow-custom-ndk \
+                   0104-skip-android-compiler-builtins; do
+            echo "Applying $p"
+            patch -p1 < "/tmp/termux-packages/packages/deno/v8-patches/$p.patch"
+          done
+
+      # build.rs patch: ninja target rusty_v8 (poora V8) ki jagah sirf
+      # clang_x64_v8_arm64/mksnapshot, aur bindgen skip (bindings
+      # pehle se save hain). Dono replace count assert ke saath.
+      - name: build.rs patch (sirf mksnapshot target)
+        if: steps.mkcache.outputs.cache-hit != 'true'
+        run: |
+          cd /tmp/rusty_v8
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path("build.rs")
+          s = p.read_text()
+          old1 = '  build("rusty_v8", None);'
+          assert s.count(old1) == 1, s.count(old1)
+          s = s.replace(old1, '  build("clang_x64_v8_arm64/mksnapshot", None);')
+          old2 = "    build_v8(is_asan);\n    build_binding();"
+          assert s.count(old2) == 1, s.count(old2)
+          s = s.replace(old2, "    build_v8(is_asan);\n    return; // mksnapshot-only: bindgen skip")
+          p.write_text(s)
+          print("mksnapshot patch lag gaya")
+          PY
+          grep -n "clang_x64_v8_arm64/mksnapshot" build.rs
+
+      # Cargo ka link step fail ho sakta hai (librusty_v8.a yahan nahi
+      # ban raha) — asal check mksnapshot binary ka hona hai.
+      - name: Cross-mksnapshot banao (gn gen + ninja mksnapshot)
+        if: steps.mkcache.outputs.cache-hit != 'true'
+        env:
+          V8_FROM_SOURCE: "1"
+          PYTHON: python3
+          CARGO_FEATURE_SIMDUTF: "1"
+        run: |
+          cd /tmp/rusty_v8
+          ln -sfn "$NDK" third_party/android_ndk
+          mkdir -p third_party/android_toolchain
+          ln -sfn "$NDK" third_party/android_toolchain/ndk
+          export EXTRA_GN_ARGS="android_ndk_api_level=${ANDROID_API_LEVEL} android_ndk_root=\"$NDK\" android_ndk_version=\"r27\""
+          export PATH="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          cargo build --release --target aarch64-linux-android -j 2 || true
+          MK=target/aarch64-linux-android/release/gn_out/clang_x64_v8_arm64/mksnapshot
+          test -x "$MK"
+          file "$MK"
+          mkdir -p "$GITHUB_WORKSPACE/mksnapshot-out"
+          cp -v "$MK" "$GITHUB_WORKSPACE/mksnapshot-out/mksnapshot"
+          ls -lh "$GITHUB_WORKSPACE/mksnapshot-out/"
+
+      - name: mksnapshot cache save
+        if: steps.mkcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: mksnapshot-out
+          key: obscura-mksnapshot-150.4.0-android-arm64-api24-ndk27d-v1
+
+      - name: mksnapshot artifact upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: cross-mksnapshot-arm64
+          path: mksnapshot-out/
+          if-no-files-found: error
+
+  stage2-obscura:
+    needs: cross-mksnapshot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
     permissions:
       actions: read
       contents: read
     steps:
       - name: Checkout Obscura
         uses: actions/checkout@v4
+
+      - name: Host build deps (glib/pkg-config)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libglib2.0-dev pkg-config file
 
       - name: Complete V8 artifact download (run 8)
         uses: actions/download-artifact@v4
@@ -36,52 +178,100 @@ jobs:
           run-id: ${{ env.V8_COMPLETE_RUN_ID }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: V8 files check
+      - name: Cross-mksnapshot download
+        uses: actions/download-artifact@v4
+        with:
+          name: cross-mksnapshot-arm64
+          path: mksnapshot-out
+
+      - name: Preflight — files, arch, env saaf hai ya nahi
         run: |
-          ls -lh v8-out/
+          set -e
+          ls -lh v8-out/ mksnapshot-out/
           test -f v8-out/librusty_v8.a
           test -f v8-out/src_binding.rs
-          grep -n "WriteFlags_kNullTerminate" v8-out/src_binding.rs | head
-          grep -n "WriteFlags_kReplaceInvalidUtf8" v8-out/src_binding.rs | head
+          test -f mksnapshot-out/mksnapshot
+          file v8-out/librusty_v8.a mksnapshot-out/mksnapshot
+          # Generic/suffixed V8 env bilkul nahi hona chahiye: yahi run9
+          # ki wajah thi. Sirf RUSTY_V8_MIRROR chalega.
+          for v in RUSTY_V8_ARCHIVE RUSTY_V8_SRC_BINDING_PATH \
+                   RUSTY_V8_ARCHIVE_AARCH64_LINUX_ANDROID \
+                   RUSTY_V8_SRC_BINDING_PATH_AARCH64_LINUX_ANDROID \
+                   V8_FROM_SOURCE V8_FORCE_DEBUG; do
+            if [ -n "${!v:-}" ]; then echo "GALAT ENV SET HAI: $v"; exit 1; fi
+          done
+          echo "Preflight OK"
 
-      # Alias constants: v8 crate jin naamo ko dhoondhta hai wahi naam
-      # jodo, purane naam hataye bina. Type generated file se hi lo:
-      # pehle dekho purani line ka exact type, phir usi type ke alias.
-      - name: Binding naam alias fix
+      # Mirror directory: build.rs target ke naam se file uthata hai.
+      # Android = hamara archive, host = official prebuilt (simdutf
+      # feature deno_core se aata hai, suffix _simdutf pakka hai).
+      - name: V8 mirror banao (host + android alag-alag)
         run: |
+          set -e
+          M=v8-mirror/v${V8_VERSION}
+          mkdir -p "$M"
+          gzip -c v8-out/librusty_v8.a > "$M/librusty_v8_simdutf_release_aarch64-linux-android.a.gz"
+          gzip -t "$M/librusty_v8_simdutf_release_aarch64-linux-android.a.gz"
+          cp -v v8-out/src_binding.rs "$M/src_binding_simdutf_release_aarch64-linux-android.rs"
+          BASE="https://github.com/denoland/rusty_v8/releases/download/v${V8_VERSION}"
+          curl -fsSL -o "$M/librusty_v8_simdutf_release_x86_64-unknown-linux-gnu.a.gz" \
+            "$BASE/librusty_v8_simdutf_release_x86_64-unknown-linux-gnu.a.gz"
+          curl -fsSL -o "$M/src_binding_simdutf_release_x86_64-unknown-linux-gnu.rs" \
+            "$BASE/src_binding_simdutf_release_x86_64-unknown-linux-gnu.rs"
+          gzip -t "$M/librusty_v8_simdutf_release_x86_64-unknown-linux-gnu.a.gz"
+          ls -lh "$M"
+          sha256sum "$M"/*
+
+      # Alias fix dono bindings par (android generated + host official,
+      # jo pehle se sahi ho wahan kuch nahi badlega), grep verify.
+      - name: Binding naam alias fix (dono files)
+        run: |
+          set -e
           python3 - <<'PY'
-          import pathlib, re, sys
-          p = pathlib.Path("v8-out/src_binding.rs")
-          s = p.read_text()
+          import pathlib, re, sys, glob
           pairs = [
               ("WriteFlags_kNullTerminate", "v8_String_WriteFlags_kNullTerminate"),
               ("WriteFlags_kReplaceInvalidUtf8", "v8_String_WriteFlags_kReplaceInvalidUtf8"),
           ]
-          for old, new in pairs:
-              if new in s:
-                  print(new, "pehle se hai")
-                  continue
-              m = re.search(r"pub const " + old + r":\s*([^=]+?)\s*=\s*([^;]+);", s)
-              if not m:
-                  # enum variant style ho sakta hai: WriteFlags_kNullTerminate = 1,
-                  m2 = re.search(old + r"\s*=\s*(\d+)", s)
-                  if not m2:
-                      print("NAHI MILA:", old); sys.exit(1)
-                  line = f"pub const {new}: u32 = {m2.group(1)};"
-              else:
-                  line = f"pub const {new}: {m.group(1).strip()} = {m.group(2).strip()};"
-              s += "\n" + line + "\n"
-              print("alias joda:", line)
-          p.write_text(s)
+          for fname in glob.glob("v8-mirror/v*/src_binding_*.rs"):
+              p = pathlib.Path(fname)
+              s = p.read_text()
+              for old, new in pairs:
+                  if new in s:
+                      print(fname, new, "pehle se hai"); continue
+                  m = re.search(r"pub const " + old + r":\s*([^=]+?)\s*=\s*([^;]+);", s)
+                  if m:
+                      line = f"pub const {new}: {m.group(1).strip()} = {m.group(2).strip()};"
+                  else:
+                      m2 = re.search(old + r"\s*=\s*(\d+)", s)
+                      if not m2:
+                          print("NAHI MILA:", fname, old); sys.exit(1)
+                      line = f"pub const {new}: u32 = {m2.group(1)};"
+                  s += "\n" + line + "\n"
+                  print(fname, "alias joda:", line)
+              p.write_text(s)
           PY
-          grep -n "v8_String_WriteFlags_kNullTerminate" v8-out/src_binding.rs
-          grep -n "v8_String_WriteFlags_kReplaceInvalidUtf8" v8-out/src_binding.rs
+          grep -l "v8_String_WriteFlags_kNullTerminate" v8-mirror/v*/src_binding_*.rs
+          grep -l "v8_String_WriteFlags_kReplaceInvalidUtf8" v8-mirror/v*/src_binding_*.rs
+
+      # obscura-js build.rs yahi path dhoondhta hai. Pehle se rakho,
+      # warna host-arch snapshot fallback phone par crash karega.
+      - name: Cross-mksnapshot sahi jagah rakho
+        run: |
+          set -e
+          D=target/aarch64-linux-android/release/gn_out/clang_x64_v8_arm64
+          mkdir -p "$D"
+          cp -v mksnapshot-out/mksnapshot "$D/mksnapshot"
+          chmod +x "$D/mksnapshot"
+          test -x "$D/mksnapshot"
+          file "$D/mksnapshot"
 
       - name: Rust + Android target
         run: |
           rustup toolchain install stable
           rustup default stable
           rustup target add aarch64-linux-android
+          rustc --version
 
       - name: Android NDK r27d (pinned)
         run: |
@@ -90,28 +280,77 @@ jobs:
           echo "ANDROID_NDK_HOME=$HOME/android-ndk-r27d" >> "$GITHUB_ENV"
           echo "NDK=$HOME/android-ndk-r27d" >> "$GITHUB_ENV"
 
-      - name: cargo-ndk install
-        run: cargo install cargo-ndk --locked
+      - name: cargo-ndk install (pinned)
+        run: cargo install cargo-ndk --version 4.1.2 --locked
 
-      - name: Build Obscura (Stage 2, naam fix ke saath)
+      # Feature graph preflight: stealth/render off hone par wreq,
+      # btls-sys (cmake/boringssl), zstd-sys build me NAHI aane chahiye.
+      - name: Preflight — cargo tree feature check
+        run: |
+          set -e
+          cargo fetch --locked
+          cargo tree --locked -p obscura-cli --target aarch64-linux-android --prefix none > /tmp/tree.txt
+          wc -l /tmp/tree.txt
+          for bad in wreq btls-sys zstd-sys cmake; do
+            if grep -q "^$bad " /tmp/tree.txt; then
+              echo "GALAT CRATE BUILD ME HAI: $bad"; grep "^$bad " /tmp/tree.txt; exit 1
+            fi
+          done
+          grep -E "^(v8|deno_core|ring) " /tmp/tree.txt
+          echo "Tree preflight OK"
+
+      # RUSTY_V8_MIRROR hi ekmatra V8 env hai. Target rustflags sirf
+      # android link ke liye (-llog V8 android logging ke liye),
+      # host build-script link par asar nahi padega.
+      - name: Build Obscura (mirror + cross snapshot)
         env:
-          RUSTY_V8_ARCHIVE: ${{ github.workspace }}/v8-out/librusty_v8.a
-          RUSTY_V8_SRC_BINDING_PATH: ${{ github.workspace }}/v8-out/src_binding.rs
-          RUSTY_V8_ARCHIVE_AARCH64_LINUX_ANDROID: ${{ github.workspace }}/v8-out/librusty_v8.a
-          RUSTY_V8_SRC_BINDING_PATH_AARCH64_LINUX_ANDROID: ${{ github.workspace }}/v8-out/src_binding.rs
+          RUSTY_V8_MIRROR: ${{ github.workspace }}/v8-mirror
+          PKG_CONFIG_ALLOW_CROSS: "1"
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: "-C link-arg=-llog -C link-arg=-ldl -C link-arg=-lm"
         run: |
-          cargo ndk -t arm64-v8a --platform ${ANDROID_API_LEVEL} build -p obscura-cli --no-default-features --release -j 2
+          set -o pipefail
+          cargo ndk -t arm64-v8a --platform ${ANDROID_API_LEVEL} build \
+            -p obscura-cli --no-default-features --release --locked -j 2 \
+            2>&1 | tee /tmp/build.log
+          echo "--- snapshot check ---"
+          grep -E "cross-mksnapshot|Cross-compiled snapshot" /tmp/build.log
+          if grep -q "falling back to host V8 snapshot" /tmp/build.log; then
+            echo "GALAT: host snapshot fallback hua, phone par crash hoga"
+            exit 1
+          fi
+          echo "Snapshot sahi (arm64) bana"
 
-      - name: Binary check
+      - name: Binary check (dono, PIE, NEEDED libs)
         run: |
-          ls -lh target/aarch64-linux-android/release/obscura target/aarch64-linux-android/release/obscura-worker
-          file target/aarch64-linux-android/release/obscura
+          set -e
+          ls -lh target/aarch64-linux-android/release/obscura \
+                 target/aarch64-linux-android/release/obscura-worker
+          file target/aarch64-linux-android/release/obscura \
+               target/aarch64-linux-android/release/obscura-worker
+          READELF="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          for b in obscura obscura-worker; do
+            echo "== $b =="
+            "$READELF" -h "target/aarch64-linux-android/release/$b" | grep -E "Class|Machine|Type"
+            "$READELF" -l "target/aarch64-linux-android/release/$b" | grep -A1 INTERP || true
+            "$READELF" -d "target/aarch64-linux-android/release/$b" | grep NEEDED || true
+          done
+          mkdir -p dist
+          cp -v target/aarch64-linux-android/release/obscura dist/
+          cp -v target/aarch64-linux-android/release/obscura-worker dist/
+          # libc++_shared NEEDED ho to saath rakho, warna binary
+          # phone par khulega hi nahi (custom libcxx static hone par
+          # aam taur par nahi chahiye, phir bhi check pakka hai).
+          if "$READELF" -d dist/obscura | grep -q "libc++_shared"; then
+            cp -v "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" dist/
+            echo "libc++_shared.so saath rakha"
+          else
+            echo "libc++_shared NEEDED nahi hai"
+          fi
+          ls -lh dist/
 
       - name: Binary artifact upload
         uses: actions/upload-artifact@v4
         with:
           name: obscura-android-arm64
-          path: |
-            target/aarch64-linux-android/release/obscura
-            target/aarch64-linux-android/release/obscura-worker
+          path: dist/
           if-no-files-found: error
