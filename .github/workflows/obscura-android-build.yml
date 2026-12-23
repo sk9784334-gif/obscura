@@ -1,4 +1,4 @@
-# Obscura Android ARM64 build v11 — run13 fix
+# Obscura Android ARM64 build v12 — stealth TLS + render ON
 name: Obscura Android ARM64
 
 on:
@@ -145,10 +145,18 @@ jobs:
     steps:
       - name: Checkout Obscura
         uses: actions/checkout@v4
-      - name: Host build deps (glib/pkg-config)
+      - name: Host build deps (glib + BoringSSL toolchain)
         run: |
+          set -e
           sudo apt-get update
-          sudo apt-get install -y libglib2.0-dev pkg-config file
+          sudo apt-get install -y libglib2.0-dev pkg-config file \
+            build-essential cmake ninja-build perl golang-go git \
+            clang libclang-dev llvm-dev
+          cmake --version | head -1
+          ninja --version
+          go version
+          clang --version | head -1
+          ls /usr/lib/llvm-*/lib/libclang.so
       - name: Complete V8 artifact download (run 8)
         uses: actions/download-artifact@v4
         with:
@@ -244,18 +252,26 @@ jobs:
           echo "NDK=$HOME/android-ndk-r27d" >> "$GITHUB_ENV"
       - name: cargo-ndk install (pinned)
         run: cargo install cargo-ndk --version 4.1.2 --locked
-      - name: Preflight — cargo tree feature check
+      - name: Preflight — cargo tree feature check (stealth+render)
         run: |
           set -e
           cargo fetch --locked
-          cargo tree --locked -p obscura-cli --target aarch64-linux-android --prefix none > /tmp/tree.txt
+          cargo tree --locked -p obscura-cli --no-default-features \
+            --features stealth,render \
+            --target aarch64-linux-android --prefix none > /tmp/tree.txt
           wc -l /tmp/tree.txt
-          for bad in wreq btls-sys zstd-sys cmake; do
-            if grep -q "^$bad " /tmp/tree.txt; then
-              echo "GALAT CRATE BUILD ME HAI: $bad"; grep "^$bad " /tmp/tree.txt; exit 1
+          for want in wreq wreq-util btls btls-sys tokio-btls zstd zstd-sys \
+                      cmake bindgen image jpeg-encoder png fast_image_resize \
+                      tiny-skia cosmic-text swash resvg usvg wuff ureq \
+                      obscura-render v8 deno_core ring; do
+            if ! grep -q "^$want " /tmp/tree.txt; then
+              echo "GALAT: $want tree me NAHI hai"; exit 1
             fi
+            grep "^$want " /tmp/tree.txt | head -1
           done
-          grep -E "^(v8|deno_core|ring) " /tmp/tree.txt
+          if grep -q "^openssl-sys " /tmp/tree.txt; then
+            echo "GALAT: openssl-sys tree me hai"; exit 1
+          fi
           echo "Tree preflight OK"
       - name: deno_core Android errno patch + platform scan
         run: |
@@ -331,21 +347,36 @@ jobs:
           echo "--- scan: V8 archive undefined symbols (builtin type) ---"
           "$NM" -u v8-out/librusty_v8.a 2>/dev/null | grep -oE "__[a-zA-Z0-9_]+" \
             | sort -u | head -60 || true
-      - name: Build Obscura (mirror + cross snapshot)
+      - name: Build Obscura stealth+render (mirror + cross snapshot)
         env:
           RUSTY_V8_MIRROR: ${{ github.workspace }}/v8-mirror
           PKG_CONFIG_ALLOW_CROSS: "1"
+          ZSTD_SYS_USE_PKG_CONFIG: "0"
+          CMAKE_GENERATOR: Ninja
           CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: "-C link-arg=-llog -C link-arg=-ldl -C link-arg=-lm -C link-arg=${{ env.CLEAR_CACHE_OBJ }} -C link-arg=${{ env.BUILTINS_A }}"
         run: |
           set -o pipefail
+          export ANDROID_NDK_HOME="$HOME/android-ndk-r27d"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          NDK_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          SYSROOT="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android${ANDROID_API_LEVEL}-clang"
+          export CXX_aarch64_linux_android="$NDK_BIN/aarch64-linux-android${ANDROID_API_LEVEL}-clang++"
+          export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
+          export RANLIB_aarch64_linux_android="$NDK_BIN/llvm-ranlib"
+          test -x "$CC_aarch64_linux_android"
+          test -f "$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
+          LIBCLANG_DIR=$(dirname "$(ls /usr/lib/llvm-*/lib/libclang.so | sort -V | tail -1)")
+          export LIBCLANG_PATH="$LIBCLANG_DIR"
+          export BINDGEN_EXTRA_CLANG_ARGS="--target=aarch64-linux-android${ANDROID_API_LEVEL} --sysroot=$SYSROOT"
           cargo ndk -t arm64-v8a --platform ${ANDROID_API_LEVEL} build \
-            -p obscura-cli --no-default-features --release --locked -j 2 \
+            -p obscura-cli --no-default-features --features stealth,render --release --locked -j 2 \
             2>&1 | tee /tmp/build.log
           echo "--- snapshot check ---"
           grep -E "cross-mksnapshot|Cross-compiled snapshot" /tmp/build.log || echo "WARNING: snapshot line log me nahi mili (fail nahi)"
           if grep -q "falling back to host V8 snapshot" /tmp/build.log; then
             echo "GALAT: host snapshot fallback hua, phone par crash hoga"
-          tail -50 /tmp/build.log
+            tail -50 /tmp/build.log
             exit 1
           fi
           tail -30 /tmp/build.log
@@ -367,16 +398,25 @@ jobs:
           mkdir -p dist
           cp -v target/aarch64-linux-android/release/obscura dist/
           cp -v target/aarch64-linux-android/release/obscura-worker dist/
-          if "$READELF" -d dist/obscura | grep -q "libc++_shared"; then
+          if "$READELF" -d dist/obscura dist/obscura-worker | grep -q "libc++_shared"; then
             cp -v "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" dist/
             echo "libc++_shared.so saath rakha"
           else
             echo "libc++_shared NEEDED nahi hai"
           fi
+          NM="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          "$NM" dist/obscura 2>/dev/null | grep -m3 "btls_sys_" || true
+          if ! "$NM" dist/obscura 2>/dev/null | grep -q "btls_sys_"; then
+            echo "GALAT: btls_sys_ symbol nahi mila"; exit 1
+          fi
+          if ! strings dist/obscura | grep -q "captureScreenshot"; then
+            echo "GALAT: captureScreenshot nahi mila"; exit 1
+          fi
+          echo "Feature saboot OK"
           ls -lh dist/
       - name: Binary artifact upload
         uses: actions/upload-artifact@v4
         with:
-          name: obscura-android-arm64
+          name: obscura-android-arm64-stealth-render
           path: dist/
           if-no-files-found: error
