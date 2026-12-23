@@ -1,4 +1,10 @@
-# Obscura APK build v7 — Mini Agent uncensored open-weight model choices ke saath, normal Play Store app jaisa UI, developer pehchan UI me NAHI.
+# Obscura APK build v9 — v8 fail fix: repo build.gradle me append wala
+# android.buildTypes.release { signingConfig ... android.signingConfigs.debug }
+# null de raha tha (signingConfig(null), run 51362716730). Ab patch hamesha
+# saari purani signingConfig lines hatakar android{} DSL ke andar canonical
+# signingConfigs.release/debug ternary lagata hai, aur final build.gradle
+# line numbers ke saath log me chhapta hai. Store icon ke liye pillow install.
+# Baaki sab v8 jaisa: Mini Agent model choices, normal Play Store app jaisa UI, developer pehchan UI me NAHI.
 # Mini Agent: phone RAM/storage detect karke 3 recommended uncensored model + 2 alag option, user marzi se GGUF download.
 # Model normal chat + MCP tool-calling se browser control ke liye hai. Inference llama.cpp optional module se judega;
 # is build me download/storage/progress asal hai, model chal raha hai aisa jhootha daava nahi.
@@ -2086,22 +2092,47 @@ jobs:
               rt = root.read_text()
               rt = re.sub(r"(com\.android\.application' version ')[^']+", r"\g<1>8.13.2", rt)
               rt = re.sub(r"(org\.jetbrains\.kotlin\.android' version ')[^']+", r"\g<1>2.0.21", rt)
+              rt = re.sub(r"(com\.android\.tools\.build:gradle:)[^'\"]+", r"\g<1>8.13.2", rt)
+              rt = re.sub(r"(org\.jetbrains\.kotlin:kotlin-gradle-plugin:)[^'\"]+", r"\g<1>2.0.21", rt)
               root.write_text(rt)
+              print("--- root build.gradle ---")
+              print(rt)
           g = pathlib.Path("android-app/app/build.gradle")
           t = g.read_text()
-          if "KEYSTORE_FILE" not in t:
-              t = re.sub(r"compileSdk\s+\d+", "compileSdk 36", t)
-              t = re.sub(r"targetSdk\s+\d+", "targetSdk 36", t)
-              t = re.sub(r"versionCode\s+\d+", "versionCode (System.getenv('VERSION_CODE') ?: '5').toInteger()", t)
-              t = re.sub(r"versionName\s+['\"][^'\"]*['\"]", "versionName System.getenv('VERSION_NAME') ?: '1.0.4'", t)
-              sign = """
-              def ksFile = System.getenv('KEYSTORE_FILE')
-              android.signingConfigs { release { if (ksFile) { storeFile file(ksFile); storePassword System.getenv('KEYSTORE_PASSWORD'); keyAlias System.getenv('KEY_ALIAS'); keyPassword System.getenv('KEY_PASSWORD') } } }
-              android.buildTypes.release { signingConfig ksFile ? android.signingConfigs.release : android.signingConfigs.debug }
-              """
-              t += sign
-              g.write_text(t)
-              print("repo build.gradle patch OK")
+          # v9: hamesha patch karo (KEYSTORE_FILE guard nahi). Purani saari
+          # signingConfig lines hatao taaki koi null wala call na bache,
+          # phir android{} DSL ke andar canonical signing lagao jahan
+          # signingConfigs.debug pakka non-null hota hai.
+          t = re.sub(r"compileSdk\s+\d+", "compileSdk 36", t)
+          t = re.sub(r"targetSdk\s+\d+", "targetSdk 36", t)
+          t = re.sub(r"versionCode\s+\d+", "versionCode (System.getenv('VERSION_CODE') ?: '5').toInteger()", t)
+          t = re.sub(r"versionName\s+['\"][^'\"]*['\"]", "versionName System.getenv('VERSION_NAME') ?: '1.0.4'", t)
+          t = re.sub(r"(?m)^[ \t]*signingConfig[ \t]+.*\n", "", t)
+          sign = """
+          def ksFileObscura = System.getenv('KEYSTORE_FILE')
+          android {
+              signingConfigs {
+                  release {
+                      if (ksFileObscura) {
+                          storeFile file(ksFileObscura)
+                          storePassword System.getenv('KEYSTORE_PASSWORD')
+                          keyAlias System.getenv('KEY_ALIAS')
+                          keyPassword System.getenv('KEY_PASSWORD')
+                      }
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig ksFileObscura ? signingConfigs.release : signingConfigs.debug
+                  }
+              }
+          }
+          """
+          t += sign
+          g.write_text(t)
+          sc = [ln.strip() for ln in t.splitlines() if "signingConfig " in ln]
+          assert sc == ["signingConfig ksFileObscura ? signingConfigs.release : signingConfigs.debug"], sc
+          print("repo build.gradle patch OK, signingConfig lines:", sc)
           # Copy protection har haal me: R8 minify + shrink + obfuscation, debug band
           t = g.read_text()
           t = t.replace("minifyEnabled false", "minifyEnabled true")
@@ -2112,6 +2143,8 @@ jobs:
               mf0.write_text(mf0.read_text().replace("<application", '<application android:allowBackup="false"', 1))
           g.write_text(t)
           print("R8 copy-protection patch OK")
+          print("--- final app/build.gradle ---")
+          for n, ln in enumerate(g.read_text().splitlines(), 1): print(n, ln)
           mf = pathlib.Path("android-app/app/src/main/AndroidManifest.xml")
           m = mf.read_text()
           for perm in ["RECORD_AUDIO", "WRITE_EXTERNAL_STORAGE"]:
@@ -2264,6 +2297,7 @@ jobs:
           cp COPYRIGHT.md dist-store/COPYRIGHT.md
           if [ -f LICENSE ]; then cp LICENSE dist-store/LICENSE; echo "LICENSE repo me hai"; else echo "::warning::Repo me LICENSE file nahi mili — Apache licence file repo me rakho"; fi
           # Store icon 512x512 orbit logo (Python PIL, na ho to skip warning)
+          python3 -m pip install --quiet pillow || true
           python3 - <<'PYEOF' || echo "::warning::Store icon nahi bana, listing pack me note hai"
           from PIL import Image, ImageDraw
           import math
