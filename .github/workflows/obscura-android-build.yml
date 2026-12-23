@@ -1,16 +1,14 @@
-# Obscura Android ARM64 build v4 — bindgen fix + do-job cache wala
-# Run #5: V8 compile poora ho gaya (ninja 2095/2095, libv8_monolith.a bana),
-# phir build.rs bindgen par atka: 'cstdint' not found, libc++ headers ko
-# Clang 21+ chahiye, __config_site/stdint.h/stddef.h not found.
-# Wajah: LIBCLANG_PATH system llvm-18 par tha; rusty_v8 README/build.rs
-# libclang 19+ maangta hai aur V8 ke libc++ headers 21+ maangte hain.
-# Upar se build.rs me Android ke liye koi sysroot/resource-dir branch
-# hai hi nahi (sirf macos/linux/ios), isliye clang ke builtin headers
-# (stddef.h/stdint.h) bindgen ko mile hi nahi.
-# Fix: libclang 21 (apt.llvm.org), LIBCLANG_PATH=/usr/lib/llvm-21/lib,
-# BINDGEN_EXTRA_CLANG_ARGS me target + NDK sysroot + clang resource include.
-# Aur: Stage1/Stage2 alag jobs, V8 archive cache + always-upload,
-# taaki 1h50 ka V8 compile dobara na ho.
+# Obscura Android ARM64 build v5 — V8 archive reuse, sirf bindings + Stage2
+# Run #7 (51247930506): ninja V8 compile POORA [4337/4337]
+# librusty_v8.a (168MB) bana aur artifact rusty-v8-android me save hai.
+# Fail sirf bindgen par hua: libclang 21 se bundled libc++ (Chromium
+# clang 23-init tree) ke cstdint using-declarations unresolved,
+# uintptr_t na milne se align.h me pointer-to-int cast error.
+# v5 V8 dobara compile NAHI karta:
+#  Job1: run #7 ka artifact download, libclang 23 (headers ke version
+#        se match), explicit sysroot include paths, build.rs me ninja
+#        skip karke sirf gn gen + build_binding() chalata hai.
+#  Job2: librusty_v8.a + src_binding.rs se Obscura build (v4 jaisa).
 name: Obscura Android ARM64
 
 on:
@@ -19,42 +17,49 @@ on:
 env:
   ANDROID_API_LEVEL: "24"
   V8_VERSION: "150.4.0"
-  V8_CACHE_KEY: obscura-v8-150.4.0-api24-ndk27d-termuxpatches-libclang21-v1
+  # Run #7 jisme librusty_v8.a artifact save hai. Artifact expire ho
+  # jaye to ye rasta band ho jayega — tab v4 wala full build lagega.
+  V8_ARTIFACT_RUN_ID: "51247930506"
 
 jobs:
-  stage1-v8:
+  stage1-bindings:
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: 120
+    permissions:
+      actions: read
+      contents: read
     steps:
-      - name: V8 cache check (hit ho to 1h50 compile skip)
-        id: v8cache
-        uses: actions/cache/restore@v4
+      - name: Run 7 ka V8 artifact download (librusty_v8.a reuse)
+        uses: actions/download-artifact@v4
         with:
+          name: rusty-v8-android
           path: v8-out
-          key: ${{ env.V8_CACHE_KEY }}
+          run-id: ${{ env.V8_ARTIFACT_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Disk space free karo
-        if: steps.v8cache.outputs.cache-hit != 'true'
+      - name: Archive check
         run: |
-          df -h
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/system-images /opt/ghc /usr/local/share/boost || true
-          df -h
+          ls -lh v8-out/
+          test -f v8-out/librusty_v8.a
+          file v8-out/librusty_v8.a || true
 
-      - name: libclang 21 install (apt.llvm.org)
-        if: steps.v8cache.outputs.cache-hit != 'true'
+      # libclang 23: bundled libc++ headers Chromium clang 23-init
+      # tree ke hain (tools/clang CLANG_REVISION llvmorg-23-init).
+      # Bundled clang package me libclang.so hota hi nahi (verify
+      # kiya gaya), isliye apt.llvm.org ka libclang-23-dev.
+      - name: libclang 23 install (apt.llvm.org)
         run: |
           sudo apt-get update
           sudo apt-get install -y libglib2.0-dev pkg-config python3 curl ninja-build wget lsb-release software-properties-common gnupg
           wget -q https://apt.llvm.org/llvm.sh
           chmod +x llvm.sh
-          sudo ./llvm.sh 21
-          sudo apt-get install -y clang-21 libclang-21-dev
-          /usr/lib/llvm-21/bin/clang --version
-          ls /usr/lib/llvm-21/lib/libclang.so*
-          echo "LIBCLANG_PATH=/usr/lib/llvm-21/lib" >> "$GITHUB_ENV"
+          sudo ./llvm.sh 23
+          sudo apt-get install -y clang-23 libclang-23-dev
+          /usr/lib/llvm-23/bin/clang --version
+          ls /usr/lib/llvm-23/lib/libclang.so*
+          echo "LIBCLANG_PATH=/usr/lib/llvm-23/lib" >> "$GITHUB_ENV"
 
       - name: Rust + Android target
-        if: steps.v8cache.outputs.cache-hit != 'true'
         run: |
           rustup toolchain install stable
           rustup default stable
@@ -62,7 +67,6 @@ jobs:
           rustc --version
 
       - name: Android NDK r27d (pinned)
-        if: steps.v8cache.outputs.cache-hit != 'true'
         run: |
           curl -fsSL -o /tmp/ndk.zip https://dl.google.com/android/repository/android-ndk-r27d-linux.zip
           unzip -q /tmp/ndk.zip -d "$HOME"
@@ -70,16 +74,15 @@ jobs:
           echo "NDK=$HOME/android-ndk-r27d" >> "$GITHUB_ENV"
 
       - name: rusty_v8 git clone (submodules ke saath)
-        if: steps.v8cache.outputs.cache-hit != 'true'
         run: |
           git clone --depth 1 --branch "v${V8_VERSION}" https://github.com/denoland/rusty_v8.git /tmp/rusty_v8
           cd /tmp/rusty_v8
           git submodule update --init --recursive --depth 1
           ls third_party/icu/common/icudtl.dat
           ls buildtools/third_party/libc++/__config_site
+          ls src/binding.hpp
 
       - name: Termux v8-patches lagao
-        if: steps.v8cache.outputs.cache-hit != 'true'
         run: |
           git clone --depth 1 --filter=blob:none --sparse https://github.com/termux/termux-packages.git /tmp/termux-packages
           cd /tmp/termux-packages
@@ -95,10 +98,50 @@ jobs:
           done
           grep -n "android_ndk_version = default_android_ndk_version" build/config/android/config.gni
 
-      - name: Build rusty_v8 for Android (Stage 1, bindgen fix ke saath)
-        if: steps.v8cache.outputs.cache-hit != 'true'
+      # Preflight: bindgen se pehle wahi include chain clang-23 se
+      # parse karke dekho. cstdint/align.h yahi fail hue the run #7 me.
+      # Ye fail ho to cargo tak jaane ka matlab nahi, error yahi dikhega.
+      - name: Header preflight parse test (cstdint + align)
+        run: |
+          SYSROOT="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          RES=$(/usr/lib/llvm-23/bin/clang -print-resource-dir)
+          printf '#include <cstdint>\n#include <__memory/align.h>\nint main(){return 0;}\n' > /tmp/preflight.cpp
+          cd /tmp/rusty_v8
+          /usr/lib/llvm-23/bin/clang -x c++ -fsyntax-only -std=c++20 -nostdinc++ \
+            -D_LIBCPP_HARDENING_MODE_DEFAULT=_LIBCPP_HARDENING_MODE_NONE \
+            -isystembuildtools/third_party/libc++ \
+            -isystemthird_party/libc++/src/include \
+            -isystemthird_party/libc++abi/src/include \
+            --target=aarch64-linux-android${ANDROID_API_LEVEL} \
+            --sysroot="$SYSROOT" \
+            -isystem"$SYSROOT/usr/include" \
+            -isystem"$SYSROOT/usr/include/aarch64-linux-android" \
+            -isystem"$RES/include" \
+            /tmp/preflight.cpp
+          echo "Preflight parse OK"
+
+      # build.rs: gn gen ke baad ninja wala build("rusty_v8") skip karo.
+      # librusty_v8.a pehle se artifact me hai; sirf project.json
+      # (GN defines) + build_binding() chahiye.
+      - name: build.rs me ninja skip patch
+        run: |
+          cd /tmp/rusty_v8
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path("build.rs")
+          s = p.read_text()
+          old = '  build("rusty_v8", None);'
+          assert s.count(old) == 1, s.count(old)
+          new = '  if std::env::var("SKIP_V8_NINJA").is_err() { build("rusty_v8", None); }'
+          p.write_text(s.replace(old, new))
+          print("ninja skip patch lag gaya")
+          PY
+          grep -n "SKIP_V8_NINJA" build.rs
+
+      - name: Sirf bindings banao (gn gen + bindgen, V8 compile nahi)
         env:
           V8_FROM_SOURCE: "1"
+          SKIP_V8_NINJA: "1"
           PYTHON: python3
           CARGO_FEATURE_SIMDUTF: "1"
         run: |
@@ -107,52 +150,58 @@ jobs:
           mkdir -p third_party/android_toolchain
           ln -sfn "$NDK" third_party/android_toolchain/ndk
           export EXTRA_GN_ARGS="android_ndk_api_level=${ANDROID_API_LEVEL} android_ndk_root=\"$NDK\" android_ndk_version=\"r27\""
-          CLANG_RESOURCE_DIR=$(/usr/lib/llvm-21/bin/clang -print-resource-dir)
-          echo "Clang resource dir: $CLANG_RESOURCE_DIR"
-          export BINDGEN_EXTRA_CLANG_ARGS="--target=aarch64-linux-android${ANDROID_API_LEVEL} --sysroot=$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot -isystem$CLANG_RESOURCE_DIR/include"
+          SYSROOT="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          RES=$(/usr/lib/llvm-23/bin/clang -print-resource-dir)
+          # Explicit sysroot includes: libclang driver par bharosa nahi,
+          # bionic stdint.h ka rasta seedha do (run #7 ki asal kami).
+          export BINDGEN_EXTRA_CLANG_ARGS="--target=aarch64-linux-android${ANDROID_API_LEVEL} --sysroot=$SYSROOT -isystem$SYSROOT/usr/include -isystem$SYSROOT/usr/include/aarch64-linux-android -isystem$RES/include"
           export BINDGEN_EXTRA_CLANG_ARGS_AARCH64_LINUX_ANDROID="$BINDGEN_EXTRA_CLANG_ARGS"
           export PATH="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
           echo "LIBCLANG_PATH=$LIBCLANG_PATH"
           echo "BINDGEN_EXTRA_CLANG_ARGS=$BINDGEN_EXTRA_CLANG_ARGS"
-          cargo build --release --target aarch64-linux-android -j 2 -vv
+          # Archive pehle se gn_out/obj me rakho taaki cargo link bhi
+          # kar sake; gn gen isse mitata nahi.
+          mkdir -p target/aarch64-linux-android/release/gn_out/obj
+          cp -v "$GITHUB_WORKSPACE/v8-out/librusty_v8.a" target/aarch64-linux-android/release/gn_out/obj/
+          cargo build --release --target aarch64-linux-android -j 2 -vv || true
+          # Asal check: src_binding.rs bana ya nahi. Cargo ka link step
+          # fail ho tab bhi bindings mil sakte hain; bina file ke fail.
+          test -f target/aarch64-linux-android/release/gn_out/src_binding.rs
+          ls -lh target/aarch64-linux-android/release/gn_out/src_binding.rs
+          grep -c "v8__" target/aarch64-linux-android/release/gn_out/src_binding.rs
 
-      - name: V8 output ikattha karo (fail par bhi)
-        if: always() && steps.v8cache.outputs.cache-hit != 'true'
+      - name: Complete V8 output ikattha karo
         run: |
-          mkdir -p v8-out
-          GN_OUT=/tmp/rusty_v8/target/aarch64-linux-android/release/gn_out
-          cp -v "$GN_OUT/obj/librusty_v8.a" v8-out/ 2>/dev/null || echo "librusty_v8.a nahi mila"
-          cp -v "$GN_OUT/obj/libv8_monolith.a" v8-out/ 2>/dev/null || find /tmp/rusty_v8/target -name "libv8_monolith.a" -exec cp -v {} v8-out/ \; 2>/dev/null || echo "libv8_monolith.a nahi mila"
-          cp -v "$GN_OUT/src_binding.rs" v8-out/ 2>/dev/null || echo "src_binding.rs nahi mila (bindgen fail?)"
-          ls -lh v8-out/
+          mkdir -p v8-complete
+          cp -v v8-out/librusty_v8.a v8-complete/
+          cp -v /tmp/rusty_v8/target/aarch64-linux-android/release/gn_out/src_binding.rs v8-complete/
+          ls -lh v8-complete/
 
-      - name: V8 artifact upload (fail par bhi)
-        if: always()
+      - name: Complete V8 artifact upload
         uses: actions/upload-artifact@v4
         with:
-          name: rusty-v8-android
-          path: v8-out/
-          if-no-files-found: warn
+          name: rusty-v8-android-complete
+          path: v8-complete/
+          if-no-files-found: error
 
-      - name: V8 cache save (sirf safal build par)
-        if: success() && steps.v8cache.outputs.cache-hit != 'true'
+      - name: Complete V8 cache save
         uses: actions/cache/save@v4
         with:
-          path: v8-out
-          key: ${{ env.V8_CACHE_KEY }}
+          path: v8-complete
+          key: obscura-v8-150.4.0-api24-ndk27d-complete-libclang23-v1
 
   stage2-obscura:
-    needs: stage1-v8
+    needs: stage1-bindings
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - name: Checkout Obscura
         uses: actions/checkout@v4
 
-      - name: V8 artifact download
+      - name: Complete V8 artifact download
         uses: actions/download-artifact@v4
         with:
-          name: rusty-v8-android
+          name: rusty-v8-android-complete
           path: v8-out
 
       - name: V8 files check
@@ -177,6 +226,9 @@ jobs:
       - name: cargo-ndk install
         run: cargo install cargo-ndk --locked
 
+      # V8_FROM_SOURCE set NAHI hai: build.rs bindgen chalata hi nahi,
+      # RUSTY_V8_SRC_BINDING_PATH seedha use hota hai aur
+      # RUSTY_V8_ARCHIVE local path se copy hota hai (source verified).
       - name: Build Obscura (Stage 2)
         env:
           RUSTY_V8_ARCHIVE: ${{ github.workspace }}/v8-out/librusty_v8.a
