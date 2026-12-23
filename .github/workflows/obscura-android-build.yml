@@ -1,4 +1,4 @@
-# Obscura Android ARM64 build v12 — stealth TLS + render ON
+# Obscura Android ARM64 build v13 — run15 -lzstd fix
 name: Obscura Android ARM64
 
 on:
@@ -351,7 +351,6 @@ jobs:
         env:
           RUSTY_V8_MIRROR: ${{ github.workspace }}/v8-mirror
           PKG_CONFIG_ALLOW_CROSS: "1"
-          ZSTD_SYS_USE_PKG_CONFIG: "0"
           CMAKE_GENERATOR: Ninja
           CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: "-C link-arg=-llog -C link-arg=-ldl -C link-arg=-lm -C link-arg=${{ env.CLEAR_CACHE_OBJ }} -C link-arg=${{ env.BUILTINS_A }}"
         run: |
@@ -369,6 +368,12 @@ jobs:
           LIBCLANG_DIR=$(dirname "$(ls /usr/lib/llvm-*/lib/libclang.so | sort -V | tail -1)")
           export LIBCLANG_PATH="$LIBCLANG_DIR"
           export BINDGEN_EXTRA_CLANG_ARGS="--target=aarch64-linux-android${ANDROID_API_LEVEL} --sysroot=$SYSROOT"
+          unset ZSTD_SYS_USE_PKG_CONFIG
+          if [ -n "${ZSTD_SYS_USE_PKG_CONFIG+x}" ]; then
+            echo "GALAT: ZSTD_SYS_USE_PKG_CONFIG set hai"
+            exit 1
+          fi
+          echo "bundled zstd static banega"
           cargo ndk -t arm64-v8a --platform ${ANDROID_API_LEVEL} build \
             -p obscura-cli --no-default-features --features stealth,render --release --locked -j 2 \
             2>&1 | tee /tmp/build.log
@@ -413,6 +418,11 @@ jobs:
             echo "GALAT: captureScreenshot nahi mila"; exit 1
           fi
           echo "Feature saboot OK"
+          if "$READELF" -d dist/obscura dist/obscura-worker | grep -q "libzstd"; then
+            echo "GALAT: libzstd NEEDED hai"
+            exit 1
+          fi
+          echo "libzstd NEEDED nahi hai"
           ls -lh dist/
       - name: Binary artifact upload
         uses: actions/upload-artifact@v4
