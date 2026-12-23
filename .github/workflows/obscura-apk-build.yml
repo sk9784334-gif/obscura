@@ -1,9 +1,11 @@
-# Obscura APK build v9 — v8 fail fix: repo build.gradle me append wala
-# android.buildTypes.release { signingConfig ... android.signingConfigs.debug }
-# null de raha tha (signingConfig(null), run 51362716730). Ab patch hamesha
-# saari purani signingConfig lines hatakar android{} DSL ke andar canonical
-# signingConfigs.release/debug ternary lagata hai, aur final build.gradle
-# line numbers ke saath log me chhapta hai. Store icon ke liye pillow install.
+# Obscura APK build v10 — v8/v9 fail asal wajah: build.gradle line 26
+# versionCode (System.getenv('VERSION_CODE') ?: '5').toInteger() Groovy
+# command-expression parsing me Value is null deta tha (runs 51362716730,
+# 51370536173; VERSION_CODE=5 env sahi tha, signing wajah nahi thi).
+# Fix: versionCode/versionName/signingConfig sab assignment (=) form me,
+# purani signingConfig lines (method/assignment/parenthesis) saaf, store
+# password/alias null-guard, proguard-rules.pro missing ho to banao,
+# minifyEnabled = false form bhi patch. Baaki v9 jaisa.
 # Baaki sab v8 jaisa: Mini Agent model choices, normal Play Store app jaisa UI, developer pehchan UI me NAHI.
 # Mini Agent: phone RAM/storage detect karke 3 recommended uncensored model + 2 alag option, user marzi se GGUF download.
 # Model normal chat + MCP tool-calling se browser control ke liye hai. Inference llama.cpp optional module se judega;
@@ -138,17 +140,17 @@ jobs:
                   applicationId 'com.obscura.agenthub'
                   minSdk 24
                   targetSdk 36
-                  versionCode (System.getenv('VERSION_CODE') ?: '5').toInteger()
-                  versionName System.getenv('VERSION_NAME') ?: '1.0.4'
+                  versionCode = (System.getenv('VERSION_CODE') ?: '5').toInteger()
+                  versionName = System.getenv('VERSION_NAME') ?: '1.0.4'
                   ndk { abiFilters 'arm64-v8a' }
               }
               signingConfigs {
                   release {
                       if (ksFile) {
                           storeFile file(ksFile)
-                          storePassword System.getenv('KEYSTORE_PASSWORD')
-                          keyAlias System.getenv('KEY_ALIAS')
-                          keyPassword System.getenv('KEY_PASSWORD')
+                          storePassword = System.getenv('KEYSTORE_PASSWORD') ?: ''
+                          keyAlias = System.getenv('KEY_ALIAS') ?: ''
+                          keyPassword = System.getenv('KEY_PASSWORD') ?: ''
                       }
                   }
               }
@@ -161,7 +163,7 @@ jobs:
                       debuggable false
                       jniDebuggable false
                       proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-                      signingConfig ksFile ? signingConfigs.release : signingConfigs.debug
+                      signingConfig = ksFile ? signingConfigs.release : signingConfigs.debug
                   }
                   debug {
                       debuggable true
@@ -2105,9 +2107,9 @@ jobs:
           # signingConfigs.debug pakka non-null hota hai.
           t = re.sub(r"compileSdk\s+\d+", "compileSdk 36", t)
           t = re.sub(r"targetSdk\s+\d+", "targetSdk 36", t)
-          t = re.sub(r"versionCode\s+\d+", "versionCode (System.getenv('VERSION_CODE') ?: '5').toInteger()", t)
-          t = re.sub(r"versionName\s+['\"][^'\"]*['\"]", "versionName System.getenv('VERSION_NAME') ?: '1.0.4'", t)
-          t = re.sub(r"(?m)^[ \t]*signingConfig[ \t]+.*\n", "", t)
+          t = re.sub(r"(?m)^([ \t]*)versionCode\b.*$", r"\g<1>versionCode = (System.getenv('VERSION_CODE') ?: '5').toInteger()", t)
+          t = re.sub(r"(?m)^([ \t]*)versionName\b.*$", r"\g<1>versionName = System.getenv('VERSION_NAME') ?: '1.0.4'", t)
+          t = re.sub(r"(?m)^[ \t]*signingConfig\b.*\n", "", t)
           sign = """
           def ksFileObscura = System.getenv('KEYSTORE_FILE')
           android {
@@ -2115,27 +2117,31 @@ jobs:
                   release {
                       if (ksFileObscura) {
                           storeFile file(ksFileObscura)
-                          storePassword System.getenv('KEYSTORE_PASSWORD')
-                          keyAlias System.getenv('KEY_ALIAS')
-                          keyPassword System.getenv('KEY_PASSWORD')
+                          storePassword = System.getenv('KEYSTORE_PASSWORD') ?: ''
+                          keyAlias = System.getenv('KEY_ALIAS') ?: ''
+                          keyPassword = System.getenv('KEY_PASSWORD') ?: ''
                       }
                   }
               }
               buildTypes {
                   release {
-                      signingConfig ksFileObscura ? signingConfigs.release : signingConfigs.debug
+                      signingConfig = ksFileObscura ? signingConfigs.release : signingConfigs.debug
                   }
               }
           }
           """
           t += sign
           g.write_text(t)
-          sc = [ln.strip() for ln in t.splitlines() if "signingConfig " in ln]
-          assert sc == ["signingConfig ksFileObscura ? signingConfigs.release : signingConfigs.debug"], sc
+          sc = [ln.strip() for ln in t.splitlines() if re.match(r"\s*signingConfig\b", ln)]
+          assert sc == ["signingConfig = ksFileObscura ? signingConfigs.release : signingConfigs.debug"], sc
+          assert "versionCode = (System.getenv('VERSION_CODE')" in t, "versionCode assignment missing"
+          assert "versionName = System.getenv('VERSION_NAME')" in t, "versionName assignment missing"
           print("repo build.gradle patch OK, signingConfig lines:", sc)
           # Copy protection har haal me: R8 minify + shrink + obfuscation, debug band
           t = g.read_text()
-          t = t.replace("minifyEnabled false", "minifyEnabled true")
+          t = t.replace("minifyEnabled false", "minifyEnabled true").replace("minifyEnabled = false", "minifyEnabled = true")
+          pg = pathlib.Path("android-app/app/proguard-rules.pro")
+          if not pg.exists(): pg.write_text("# Obscura release rules\n")
           if "shrinkResources" not in t:
               t = t.replace("minifyEnabled true", "minifyEnabled true\n                      shrinkResources false\n                      debuggable false\n                      jniDebuggable false\n                      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'", 1)
           if "allowBackup" not in pathlib.Path("android-app/app/src/main/AndroidManifest.xml").read_text():
