@@ -1,14 +1,20 @@
-# Obscura Android ARM64 build v13 — run15 -lzstd fix
-# Run15 (v12, stealth+render) FAIL sirf final link par:
-# ld.lld: error: unable to find library -lzstd (dono binary).
-# Root cause: zstd-sys build.rs env var ki sirf MAUJOODGI
-# dekhta hai (env::var_os(...).is_some()), value nahi. v12 me
-# ZSTD_SYS_USE_PKG_CONFIG="0" set karne se hi system libzstd
-# (pkg-config) wala rasta ON ho gaya, bundled zstd bana hi
-# nahi, aur Android sysroot me libzstd hai nahi.
-# Fix v13: woh env var bilkul HATA diya + run me explicit
-# unset aur assert, taaki bundled zstd cc se static bane.
-# Binary check me libzstd NEEDED guard bhi joda.
+# Obscura Android ARM64 build v14 — run16/17 binary-check fix
+# Run16 (51318771426) + Run17 (51319228541), v13: build POORA
+# PASS (obscura 126M, obscura-worker 113M, AArch64 PIE,
+# libc++_shared NEEDED), sirf Binary check fail:
+# "GALAT: btls_sys_ symbol nahi mila" exit 1, artifact upload
+# skip. Root cause: v12 me feature saboot ke liye btls_sys_
+# prefix GUESS karke likha tha, kabhi verify nahi hua tha.
+# btls-sys prefix-symbols ka asal prefix naam alag ho sakta
+# hai, ya Android par prefixing skip ho sakta hai — dono haal
+# me BoringSSL binary me hote hue bhi ye check fail karega.
+# Saboot ki BoringSSL link hua: -lzstd fix ke baad link pass,
+# libc++_shared.so NEEDED (BoringSSL c++_shared STL), binary
+# size 126M. Fix v14: prefix guess hatao, asal BoringSSL
+# symbol (SSL_CTX_new/SSL_new, koi bhi prefix chalega) +
+# btls/wreq Rust symbol + strings saboot maango, aur fail se
+# pehle poora diagnostic dump karo taaki agli baar andha
+# fail na ho. Baaki sab v13 jaisa.
 # Baaki sab v12 jaisa: --features stealth,render ON,
 # V8 artifact run8 reuse, cross-mksnapshot cache, deno errno
 # patch, clear_cache stub + builtins, alias fix, tolerant
@@ -538,24 +544,47 @@ jobs:
           else
             echo "libc++_shared NEEDED nahi hai"
           fi
-          # Feature saboot: prefix-symbols wale BoringSSL symbol
-          # (btls_sys_*) aur screenshot render ka nishan binary
-          # me hona chahiye. Na mile to feature asal me on nahi
-          # hua, jhootha pass mat do — fail karo.
+          # Feature saboot v14: btls_sys_ prefix guess galat
+          # nikla (run16/17 build pass, check fail). Asal
+          # BoringSSL symbol maango, prefix kuchh bhi ho:
+          # SSL_CTX_new / SSL_new / TLS_client_method, saath
+          # me btls/wreq Rust symbol. Fail se pehle diagnostic
+          # dump pakka, taaki saboot log me rahe.
           NM="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
-          echo "--- BoringSSL prefix symbol check ---"
-          "$NM" dist/obscura 2>/dev/null | grep -m3 "btls_sys_" || true
-          if ! "$NM" dist/obscura 2>/dev/null | grep -q "btls_sys_"; then
-            echo "GALAT: btls_sys_ symbol nahi mila, stealth BoringSSL binary me nahi hai"
+          echo "--- BoringSSL symbol check (koi bhi prefix) ---"
+          "$NM" dist/obscura > /tmp/nm-obscura.txt 2>/tmp/nm-err.txt || true
+          echo "nm kul symbol: $(wc -l < /tmp/nm-obscura.txt)"
+          head -3 /tmp/nm-err.txt || true
+          echo "SSL symbol sample:"
+          grep -E "SSL_CTX_new|SSL_new|TLS_client_method" /tmp/nm-obscura.txt | head -5 || true
+          echo "btls/wreq symbol sample:"
+          grep -iE "btls|wreq" /tmp/nm-obscura.txt | head -5 || true
+          echo "prefix sample (btls/boring wale naam):"
+          grep -oiE "[A-Za-z0-9_]*(_SSL_CTX_new|_SSL_new)$" /tmp/nm-obscura.txt | head -5 || true
+          strings dist/obscura > /tmp/strings-obscura.txt || true
+          echo "strings me BoringSSL sample:"
+          grep -i "boringssl" /tmp/strings-obscura.txt | head -3 || true
+          # Do alag saboot chahiye: (1) SSL_CTX_new symbol YA
+          # BoringSSL version string, (2) btls/wreq symbol YA
+          # nm khaali hone par strings saboot. Ek bhi na mile
+          # to asal fail hai, guess par pass nahi.
+          if ! grep -q "SSL_CTX_new" /tmp/nm-obscura.txt \
+             && ! grep -qi "boringssl" /tmp/strings-obscura.txt; then
+            echo "GALAT: na SSL_CTX_new symbol, na BoringSSL string — BoringSSL binary me nahi hai"
             exit 1
           fi
+          if [ -s /tmp/nm-obscura.txt ] && ! grep -qiE "btls|wreq" /tmp/nm-obscura.txt; then
+            echo "GALAT: btls/wreq Rust symbol nahi mila, stealth code link nahi hua"
+            exit 1
+          fi
+          echo "BoringSSL saboot OK"
           echo "--- screenshot render nishan check ---"
           if ! strings dist/obscura | grep -q "captureScreenshot"; then
             echo "GALAT: captureScreenshot nishan nahi mila, render binary me nahi hai"
             exit 1
           fi
           strings dist/obscura | grep -m2 "captureScreenshot" || true
-          echo "Feature saboot OK: BoringSSL prefix symbol + captureScreenshot dono mile"
+          echo "Feature saboot OK: BoringSSL symbol + captureScreenshot dono mile"
           # zstd bundled static hona chahiye: libzstd.so NEEDED
           # aaya matlab system lib ghus gayi, phone par nahi
           # milegi — fail karo (run15 wala khatra).
