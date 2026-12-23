@@ -1,19 +1,17 @@
-# Obscura Android ARM64 build v7 — deep preflight fix, ek saath sab
-# Run #9 (v6) fail: generic RUSTY_V8_ARCHIVE/RUSTY_V8_SRC_BINDING_PATH
-# host x86_64 build-script link ko bhi ARM64 archive de gaya.
-# v8 150.4.0 build.rs target-suffixed env padhta HI NAHI (source check:
-# sirf RUSTY_V8_ARCHIVE, RUSTY_V8_MIRROR, RUSTY_V8_SRC_BINDING_PATH).
-# v7 fix: RUSTY_V8_MIRROR = local directory. build.rs mirror se
-# target ke hisaab se file chunta hai:
-#   librusty_v8_simdutf_release_<target>.a.gz
-#   src_binding_simdutf_release_<target>.rs
-# Android file = hamara save hua archive, host file = official prebuilt.
-# Dusra bada risk: obscura-js snapshot. Cross build me build.rs
-# target/.../release/gn_out/clang_x64_v8_arm64/mksnapshot dhoondhta hai;
-# na mile to host-arch snapshot fallback jo phone par crash karega.
-# Job1 wahi cross-mksnapshot banata hai (sirf ninja mksnapshot target,
-# poora V8 nahi), Job2 use sahi jagah rakhkar build karta hai aur
-# log me fallback warning na hona verify karta hai.
+# Obscura Android ARM64 build v9 — run11 fix
+# Run11: cross-mksnapshot SUCCESS (1h12m, artifact cross-mksnapshot-arm64
+# 30.6MB, cache save ho gaya — dobara compile nahi hoga).
+# stage2 fail: deno_core 0.412.0 uv_compat/tty.rs errno_location()
+# sirf macos (__error) aur linux (__errno_location) ke liye hai;
+# Android (target_os="android", linux nahi) par compile_error!
+# Root cause: deno_core Android ko support hi nahi karta is jagah.
+# Fix: cargo fetch ke baad registry source me Android branch jodo —
+# bionic ka __errno() -> *mut c_int (errno.h: extern int* __errno(void),
+# errno macro (*__errno())). Host linux build par asar nahi
+# (cfg alag). Baaki sab v8 jaisa: V8 artifact run8 reuse,
+# RUSTY_V8_MIRROR, alias fix, cross snapshot verify, mksnapshot cache.
+# Saath me scan step: registry ke saare compile_error aur deno_core
+# ke linux-only cfg log me chhaapo, taaki agli rukawat pehle dikhe.
 name: Obscura Android ARM64
 
 on:
@@ -133,6 +131,10 @@ jobs:
           export EXTRA_GN_ARGS="android_ndk_api_level=${ANDROID_API_LEVEL} android_ndk_root=\"$NDK\" android_ndk_version=\"r27\""
           SYSROOT="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
           RES=$(/usr/lib/llvm-23/bin/clang -print-resource-dir)
+          # Zaroori: Termux patch 0001 GN run_bindgen.py me
+          # del os.environ["BINDGEN_EXTRA_CLANG_ARGS"] karta hai;
+          # env set na ho to KeyError se ninja rukta hai (run10).
+          # Ye v5 ka proven value hai (run7/8 isi se aage badhe).
           export BINDGEN_EXTRA_CLANG_ARGS="--target=aarch64-linux-android${ANDROID_API_LEVEL} --sysroot=$SYSROOT -isystem$SYSROOT/usr/include -isystem$SYSROOT/usr/include/aarch64-linux-android -isystem$RES/include"
           export BINDGEN_EXTRA_CLANG_ARGS_AARCH64_LINUX_ANDROID="$BINDGEN_EXTRA_CLANG_ARGS"
           test -n "$BINDGEN_EXTRA_CLANG_ARGS"
@@ -140,7 +142,12 @@ jobs:
           export PATH="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
           cargo build --release --target aarch64-linux-android -j 2 || true
           MK=target/aarch64-linux-android/release/gn_out/clang_x64_v8_arm64/mksnapshot
-          test -x "$MK"
+          if [ ! -x "$MK" ]; then
+            echo "mksnapshot nahi bana; gn_out listing:"
+            ls -la target/aarch64-linux-android/release/gn_out/ || true
+            ls -la target/aarch64-linux-android/release/gn_out/clang_x64_v8_arm64/ || true
+            exit 1
+          fi
           file "$MK"
           mkdir -p "$GITHUB_WORKSPACE/mksnapshot-out"
           cp -v "$MK" "$GITHUB_WORKSPACE/mksnapshot-out/mksnapshot"
@@ -304,6 +311,43 @@ jobs:
           done
           grep -E "^(v8|deno_core|ring) " /tmp/tree.txt
           echo "Tree preflight OK"
+
+      # deno_core Android errno fix (run11). cargo fetch tree
+      # preflight me ho chuka hai, registry source maujood hai.
+      # Patch count assert ke saath; host build par cfg ki wajah
+      # se koi asar nahi.
+      - name: deno_core Android errno patch + platform scan
+        run: |
+          set -e
+          python3 - <<'PY'
+          import glob, pathlib, sys
+          files = glob.glob(str(pathlib.Path.home() / ".cargo/registry/src/*/deno_core-0.412.0/uv_compat/tty.rs"))
+          assert len(files) == 1, files
+          p = pathlib.Path(files[0])
+          s = p.read_text()
+          old_cfg = '#[cfg(not(any(target_os = "macos", target_os = "linux")))]'
+          assert s.count(old_cfg) == 1, s.count(old_cfg)
+          android_fn = (
+              '  #[cfg(target_os = "android")]\n'
+              '  fn errno_location() -> *mut c_int {\n'
+              '    unsafe extern "C" {\n'
+              '      fn __errno() -> *mut c_int;\n'
+              '    }\n'
+              '    unsafe { __errno() }\n'
+              '  }\n\n'
+          )
+          s = s.replace(old_cfg, android_fn + '  #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]')
+          assert '__errno()' in s and 'target_os = "android"' in s
+          p.write_text(s)
+          print("deno_core errno patch lag gaya:", p)
+          PY
+          grep -n -A6 'target_os = "android"' ~/.cargo/registry/src/*/deno_core-0.412.0/uv_compat/tty.rs | head -20
+          echo "--- scan: registry compile_error (platform wale) ---"
+          grep -rn "compile_error" ~/.cargo/registry/src/*/deno_core-0.412.0/src ~/.cargo/registry/src/*/deno_core-0.412.0/uv_compat 2>/dev/null || true
+          echo "--- scan: deno_core linux-only cfg ---"
+          grep -rn 'target_os = "linux"' ~/.cargo/registry/src/*/deno_core-0.412.0/uv_compat ~/.cargo/registry/src/*/deno_core-0.412.0/src 2>/dev/null | head -40 || true
+          echo "--- scan: baaki crates compile_error ---"
+          grep -rln "compile_error!" ~/.cargo/registry/src/*/*/src 2>/dev/null | head -30 || true
 
       # RUSTY_V8_MIRROR hi ekmatra V8 env hai. Target rustflags sirf
       # android link ke liye (-llog V8 android logging ke liye),
