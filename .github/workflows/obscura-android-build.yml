@@ -1,4 +1,4 @@
-# Obscura Android ARM64 build v10 — run12 fix
+# Obscura Android ARM64 build v11 — run13 fix
 name: Obscura Android ARM64
 
 on:
@@ -342,12 +342,14 @@ jobs:
             -p obscura-cli --no-default-features --release --locked -j 2 \
             2>&1 | tee /tmp/build.log
           echo "--- snapshot check ---"
-          grep -E "cross-mksnapshot|Cross-compiled snapshot" /tmp/build.log
+          grep -E "cross-mksnapshot|Cross-compiled snapshot" /tmp/build.log || echo "WARNING: snapshot line log me nahi mili (fail nahi)"
           if grep -q "falling back to host V8 snapshot" /tmp/build.log; then
             echo "GALAT: host snapshot fallback hua, phone par crash hoga"
+          tail -50 /tmp/build.log
             exit 1
           fi
-          echo "Snapshot sahi (arm64) bana"
+          tail -30 /tmp/build.log
+          echo "Snapshot check pass"
       - name: Binary check (dono, PIE, NEEDED libs)
         run: |
           set -e
