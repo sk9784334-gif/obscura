@@ -6413,7 +6413,7 @@ jobs:
           test -s "$F"
           for needle in "Stealth mode" "Agent Config" "Activity Log" "Incognito" \
               "Bookmarks" "Downloads" "Find in page" "Privacy policy" \
-              "ObscuraNative" "mcpCall" "jitless" "RUST_BACKTRACE" "engineLog" "127.0.0.1:8080" "Continue with this tab" "Discover" \
+              "ObscuraNative" "mcpCall" "engineLog" "127.0.0.1:8080" "Continue with this tab" "Discover" \
               "AI Mode" "Obscura Agent" "Terminal" "pkg list" "terminalExec" "termOut" "Download Obscura Agent pack" "Copy MCP link" "mini-agent-knowledge.json" "Uncensored" "Recommended for your phone" "Other options" "Dolphin 3.0" "Hermes 3" "deviceInfo" "downloadModel" "Browser control" "Voice search" "ObscuraAgentTools" "agentHandle" "browser.click" "browser.screenshot" "pageEval" "pageScreenshot" "downloadUrl" "terminal.run" "voiceOverlay" "cameraOverlay" "lensOpen" "renderLensResult" "AI Overview" "Exact matches" "Visual matches" "Chat model switch" "Gemini API" "geminiChat" "localModelChat" "webSearch" "providerBox" "cameraPreview" "obscuraLensAnalyze" "Obscura Lens" "lensResult" "pickLensPhoto" "voiceCancel" "startVoiceUi" "khatarnak kaam" "Notifications" "Storage / downloads" "Image search" "bottombar" "orbitSvg(76)" "Search your tabs" "Customise your new tab page" \
               "Add tab to group" "Close all tabs" "Select tabs" "Delete browsing data" "Recent tabs" \
               "Help and feedback" "VPN (WireGuard)" "vpnConnect" "Import WireGuard config" "does not provide a free VPN server" "Kill switch" "You and Obscura" "Obscura services" "Safety check" "Default browser" \
@@ -6456,6 +6456,8 @@ jobs:
           grep -q "permissions: Array<String>" android-app/app/src/main/java/com/obscura/agenthub/LensActivity.kt || { echo "Lens permission signature galat"; exit 1; }
           grep -q 'File(File(filesDir, "models"), file)' android-app/app/src/main/java/com/obscura/agenthub/MainActivity.kt || { echo "localModelCall models path galat"; exit 1; }
           if grep -qi "lens.google" android-app/app/src/main/java/com/obscura/agenthub/MainActivity.kt android-app/app/src/main/assets/www/index.html; then echo "bahar wala Lens redirect bacha hai"; exit 1; fi
+          grep -q -- "--jitless" android-app/app/src/main/java/com/obscura/agenthub/EngineService.kt || { echo "jitless v8-flags EngineService me missing"; exit 1; }
+          grep -q "RUST_BACKTRACE" android-app/app/src/main/java/com/obscura/agenthub/EngineService.kt || { echo "RUST_BACKTRACE EngineService me missing"; exit 1; }
           grep -q "VpnService.prepare" android-app/app/src/main/java/com/obscura/agenthub/MainActivity.kt || { echo "VPN permission flow missing"; exit 1; }
           grep -q "com.wireguard.android:tunnel" android-app/app/build.gradle || { echo "WireGuard dependency missing"; exit 1; }
           grep -q "coreLibraryDesugaring" android-app/app/build.gradle || { echo "desugaring missing"; exit 1; }
