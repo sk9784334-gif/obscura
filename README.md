@@ -1,3 +1,30 @@
+## Obscura Android App
+
+**Obscura is a fast, Chrome-like browser built for AI agents — now on Android.**
+Normal users get a clean, familiar browsing experience, while AI agents get stealth browsing, MCP/CDP control and an optional on-device Mini Agent.
+
+### Download
+- **Latest release:** https://github.com/sk9784334-gif/obscura/releases/latest
+- `obscura-1.1.0.apk` — install directly on an Android phone (ARM64)
+- `obscura-1.1.0.aab` — Play Store bundle
+
+### Highlights
+- Chrome-like UI with tabs, Continue browsing and Discover feed
+- Stealth mode ON by default — fewer blocks for agent browsing
+- Built-in VPN (WireGuard) with per-app controls
+- AI Mode chat and optional downloadable Mini Agent models
+- Download manager with pause / resume / cancel
+- Background video playback, colour themes and language options
+- Built-in terminal with package manager
+- Full V8 JavaScript engine — no cut-down web view
+
+### Support
+sabsastabroker@gmail.com
+
+> This fork adds the Android app on top of the upstream Obscura engine. Original project: https://github.com/h4ckf0r0day/obscura
+
+---
+
 <p align="center">
   <img src="https://raw.githubusercontent.com/h4ckf0r0day/obscura/main/assets/icon.png" alt="Obscura" width="80" />
 </p>
