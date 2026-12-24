@@ -1,3 +1,9 @@
+# v20 — v19 debug-signed exact wajah: KEYSTORE_BASE64 kati hui (1771/2578 bytes),
+# OBSCURA_KEYSTORE_BASE64 poori (2778) aur OBSCURA_STORE_PASSWORD se khuli, par
+# keytool -list (bina -v) 'Alias name:' deta hi nahi, isliye alias [] aaya aur
+# KEY_ALIAS secret wale (dusre set ke) alias se importkeystore fail hua.
+# v20: -list -v se asal alias + entry type, har PrivateKeyEntry alias try,
+# PKCS12 dest key password = dest store password (alag rakhne par bhi fail hota hai).
 # v19 — v18 debug-signed wajah: keystore decode OK (1771 bytes PKCS12) par keytool
 # EOFException. Repo me do signing secret set hain (KEYSTORE_*/KEY_* aur OBSCURA_*),
 # isliye signing prep ab dono keystore x saare password combination keytool +
@@ -4393,39 +4399,55 @@ jobs:
               path=os.path.join(os.environ.get("RUNNER_TEMP","/tmp"),"obscura-release.keystore")
               open(path,"wb").write(data); os.chmod(path,0o600)
               for store_name, store_pw in pw_sources:
-                  r=keytool(["-list","-keystore",path,"-storetype",ktype,"-storepass",store_pw])
+                  r=keytool(["-list","-v","-keystore",path,"-storetype",ktype,"-storepass",store_pw])
                   if r.returncode!=0:
                       err=((r.stderr or r.stdout or "").strip().splitlines() or ["koi detail nahi"])[0]
                       print(f"{ks_name} + {store_name}: keytool list fail — {err}")
                       problems.append(f"{ks_name}+{store_name}: {err}")
                       continue
                   aliases=[a.strip() for a in re.findall(r"Alias name:\s*(.+)", r.stdout)]
-                  print(f"{ks_name} + {store_name}: keystore khul gaya, alias {aliases}")
+                  entry_types=[t.strip() for t in re.findall(r"Entry type:\s*(\S+)", r.stdout)]
+                  entries=list(zip(aliases, entry_types)) if len(aliases)==len(entry_types) else [(a,"?") for a in aliases]
+                  print(f"{ks_name} + {store_name}: keystore khul gaya, entries {entries}")
                   want=(os.environ.get("KEY_ALIAS") or "").strip()
-                  alias=want if want in aliases else (aliases[0] if aliases else want)
-                  if not alias:
-                      problems.append(f"{ks_name}+{store_name}: koi alias nahi mila"); continue
+                  private_aliases=[a for a,t in entries if "PrivateKey" in t]
+                  if entries and not private_aliases:
+                      problems.append(f"{ks_name}+{store_name}: keystore khula par PrivateKeyEntry nahi hai, entries {entries} — is keystore se sign nahi hoga, naya keystore chahiye")
+                      print(problems[-1]); continue
+                  pool=private_aliases or aliases
+                  candidate_aliases=[]
+                  if want and want in pool: candidate_aliases.append(want)
+                  candidate_aliases += [a for a in pool if a not in candidate_aliases]
+                  if not candidate_aliases and want: candidate_aliases=[want]
+                  if not candidate_aliases:
+                      problems.append(f"{ks_name}+{store_name}: koi alias nahi mila (entries {entries})"); continue
+                  if want and want not in aliases:
+                      print(f"note: KEY_ALIAS secret is keystore ke alias me nahi hai, asal alias try honge: {candidate_aliases}")
                   # Key password asal jaanch: importkeystore private key kholta hai.
-                  # PKCS12 me key password aam taur par store password hi hota hai, use pehle rakho.
+                  # PKCS12 dest me key password = store password hi rakho, warna sahi
+                  # src key password par bhi import fail ho sakta hai.
                   key_candidates=[(store_name,store_pw)]+[(n,v) for n,v in pw_sources if v!=store_pw]
-                  chosen_key=None
-                  for key_name, key_pw in key_candidates:
-                      tmp=path+".check.p12"
-                      try: os.remove(tmp)
-                      except OSError: pass
-                      r2=keytool(["-importkeystore","-srckeystore",path,"-srcstoretype",ktype,
-                                  "-srcstorepass",store_pw,"-srcalias",alias,"-srckeypass",key_pw,
-                                  "-destkeystore",tmp,"-deststoretype","PKCS12",
-                                  "-deststorepass",store_pw,"-destkeypass",key_pw,"-noprompt"])
-                      try: os.remove(tmp)
-                      except OSError: pass
-                      if r2.returncode==0:
-                          chosen_key=(key_name,key_pw); print(f"key password jaanch pass: source {key_name}"); break
-                      err=((r2.stderr or r2.stdout or "").strip().splitlines() or ["koi detail nahi"])[0]
-                      print(f"key password source {key_name}: fail — {err}")
-                  if not chosen_key:
-                      problems.append(f"{ks_name}+{store_name}: keystore khula par koi key password private key nahi khol paya")
+                  chosen=None
+                  for alias in candidate_aliases:
+                      for key_name, key_pw in key_candidates:
+                          tmp=path+".check.p12"
+                          try: os.remove(tmp)
+                          except OSError: pass
+                          r2=keytool(["-importkeystore","-srckeystore",path,"-srcstoretype",ktype,
+                                      "-srcstorepass",store_pw,"-srcalias",alias,"-srckeypass",key_pw,
+                                      "-destkeystore",tmp,"-deststoretype","PKCS12",
+                                      "-deststorepass",store_pw,"-destkeypass",store_pw,"-noprompt"])
+                          try: os.remove(tmp)
+                          except OSError: pass
+                          if r2.returncode==0:
+                              chosen=(alias,(key_name,key_pw)); print(f"signing combo pass: alias {alias}, key password source {key_name}"); break
+                          err=((r2.stderr or r2.stdout or "").strip().splitlines() or ["koi detail nahi"])[0]
+                          print(f"alias {alias} + key password source {key_name}: fail — {err}")
+                      if chosen: break
+                  if not chosen:
+                      problems.append(f"{ks_name}+{store_name}: keystore khula, alias {candidate_aliases} try hue, par koi key password private key nahi khol paya")
                       continue
+                  alias, chosen_key = chosen
                   with open(os.environ["GITHUB_ENV"],"a") as f:
                       f.write(f"SIGNED_RELEASE=1\nKEYSTORE_FILE={path}\nKEYSTORE_TYPE={ktype}\nKEY_ALIAS={alias}\nSTORE_PW_SOURCE={store_name}\nKEY_PW_SOURCE={chosen_key[0]}\n")
                   print(f"Release signing taiyaar: keystore={ks_name} store_pw_source={store_name} key_pw_source={chosen_key[0]} alias={alias} — signed build hoga")
