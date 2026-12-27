@@ -3391,11 +3391,21 @@ jobs:
 
           # --- 1) Kaali Obscura patti ki asal wajah: MainActivity par theme hi
           # nahi tha, Android default ActionBar "Obscura" dikha raha tha.
+          # Repo manifest multiline hai aur scaffold patch usme pehle hi
+          # launchMode/supportsPictureInPicture attribute jod deta hai, isliye
+          # anchor attribute order/whitespace par nirbhar nahi: MainActivity
+          # ka poora activity tag dhoondh kar usi me theme lagao/badlo.
           man = MAN.read_text()
-          man = sub1(man, r'<activity android:name="\.MainActivity" android:exported="true"',
-              '<activity android:name=".MainActivity" android:exported="true"\n'
-              '            android:theme="@android:style/Theme.Material.NoActionBar"',
-              "MainActivity NoActionBar (kaali patti gayi)")
+          def main_theme(m):
+              tag = m.group(0)
+              if 'android:theme=' in tag:
+                  return re.sub(r'android:theme="[^"]*"',
+                      'android:theme="@android:style/Theme.Material.NoActionBar"', tag, count=1)
+              return tag[:-1].rstrip() + '\n            android:theme="@android:style/Theme.Material.NoActionBar">'
+          man, n_theme = re.subn(r'<activity\b[^>]*android:name="\.MainActivity"[^>]*>',
+              main_theme, man, count=0)
+          assert n_theme == 1, "MainActivity NoActionBar (kaali patti gayi) anchor count=" + str(n_theme) + " (1 chahiye)"
+          print("MainActivity NoActionBar (kaali patti gayi): 1 jagah patch hua")
           MAN.write_text(man)
 
           # --- 2) Slide bar ko fixed overlay se hata kar upar ki patli patti me
@@ -3978,6 +3988,7 @@ jobs:
           grep -q "GoBackend" android-app/app/src/main/java/com/obscura/agenthub/MainActivity.kt || { echo "VPN GoBackend missing"; exit 1; }
           grep -q "TextToSpeech" android-app/app/src/main/java/com/obscura/agenthub/MainActivity.kt || { echo "live TTS missing"; exit 1; }
           grep -q 'android:theme="@android:style/Theme.Material.NoActionBar"' android-app/app/src/main/AndroidManifest.xml || { echo "NoActionBar missing, kaali patti wapas aayegi"; exit 1; }
+          python3 -c "import re,pathlib;m=pathlib.Path('android-app/app/src/main/AndroidManifest.xml').read_text();t=re.findall(r'<activity\\b[^>]*android:name=\"\\.MainActivity\"[^>]*>',m);assert len(t)==1 and 'android:theme=\"@android:style/Theme.Material.NoActionBar\"' in t[0], 'MainActivity par NoActionBar nahi, kaali patti wapas aayegi';print('MainActivity NoActionBar verify OK')"
           grep -q "#aiIslandBody{display:none!important}" "$F" || { echo "bada panel band nahi hai"; exit 1; }
           grep -q "#aiIsland{position:static!important" "$F" || { echo "slide bar overlay hai, search bar dhakega"; exit 1; }
           grep -q "SpeechRecognizer.createSpeechRecognizer" android-app/app/src/main/java/com/obscura/agenthub/MainActivity.kt || { echo "in-app SpeechRecognizer missing"; exit 1; }
