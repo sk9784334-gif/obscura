@@ -2482,10 +2482,10 @@ jobs:
           IDX.write_text(html)
           print("index.html v34 tools+log patch OK")
 
-          # engine log native seema: 40 lines/4000 chars -> 400 lines/60000 chars
+          # engine log native seema: clean.takeLast(40)/3500 chars -> 400 lines/60000 chars
           kt = KT.read_text()
-          kt = sub_once(kt, r'f\.readLines\(\)\.takeLast\(40\)\.joinToString\("\\n"\)\.takeLast\(4000\)',
-                        'f.readLines().takeLast(400).joinToString("\\n").takeLast(60000)',
+          kt = sub_once(kt, r'clean\.takeLast\(40\)\.joinToString\("\\n"\)\.takeLast\(3500\)',
+                        'clean.takeLast(400).joinToString("\\n").takeLast(60000)',
                         "engine log seema")
           KT.write_text(kt)
           print("MainActivity.kt engine log patch OK")
