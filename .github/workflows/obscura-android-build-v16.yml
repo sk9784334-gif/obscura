@@ -237,6 +237,7 @@ jobs:
               "                .or_else(|| payload.downcast_ref::<String>().cloned())\n"
               "                .unwrap_or_else(|| \"unknown panic\".to_string());\n"
               "            eprintln!(\"[obscura] MCP tool panic pakda gaya, engine zinda hai: {message}\");\n"
+          "            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || drop(fut)));\n"
               "            state.reset_after_panic();\n"
               "            RpcResponse::err(id_for_error, -32603, format!(\"tool panic (engine zinda hai, state reset ho gaya): {message}\"))\n"
               "        }\n"
