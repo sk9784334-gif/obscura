@@ -1,0 +1,442 @@
+name: Joyride OpenSky Merge APK
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: Version name
+        default: "1.1.0"
+      version_code:
+        description: Version code
+        default: "3"
+      release:
+        description: Create a GitHub Release with the APK
+        type: boolean
+        default: true
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Joyride base (Android core + design, MIT)
+        uses: actions/checkout@v4
+        with:
+          repository: fundotinc/joyride
+          path: app-src
+      - name: OpenSky reference (dimag ka source, MIT)
+        uses: actions/checkout@v4
+        with:
+          repository: saadkamal/opensky
+          path: opensky-src
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Merge ApiBrain.kt
+        run: |
+          set -euo pipefail
+          mkdir -p app-src/app/src/main/java/inc/fun/joyride/brain
+          base64 -d <<'B64' | gzip -d > app-src/app/src/main/java/inc/fun/joyride/brain/ApiBrain.kt
+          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
+          B64
+          test -s app-src/app/src/main/java/inc/fun/joyride/brain/ApiBrain.kt
+      - name: Merge MindBrowser.kt
+        run: |
+          set -euo pipefail
+          mkdir -p app-src/app/src/main/java/inc/fun/joyride/brain
+          base64 -d <<'B64' | gzip -d > app-src/app/src/main/java/inc/fun/joyride/brain/MindBrowser.kt
+          H4sIAKp0MGsC/6VVbVPbOBD+nl+xp2NaO1CFl/YOKCGTcnSYOTg6IVw/AKWKs4lFZMnIMpBj+O+3sg2JCUc7c55J4qx2tc8+2n2U
+          imgixghSR/z7KNff+ZWZWjlEPrBC6kZDJqmxDq7EjeAaHT9wLj3tHe4ZrTFy0ugFD1p9ybavIzNE22i0mk34ZM1thhauDFB27WCC
+          kEg9hAQhFnIbUg9qEufKCW9YAYd3DoSo/jagCaBwIjWksdHkKiGLLCL9FxYmeRSDM/TdMinZtIglxMYJDicmtxESskTARFgfiqDk
+          FDk0Ww0zuKKq4IigPEK8bwA9qZU3wiEQRTBGF+RWbcOJs1KPw8eXytU/N0JBRBRBGwKq3buH3EOZ8RaEIDJYoDPkIk3VdG4v/0Tl
+          el8maHJHu66v0vMRLIrhzLjhjbW4DF0Pr3PM3BdL6a2bBuyUqnrX9ayzlZqzf9iR+UcqJVof+CoEh1Lndx+hq4fWyCGsvQ+hS+jw
+          Kw7+lK71YeN3vvEb7MXWJNhaW1+FIzOQCuFEjISV1ToLa1mkzpzQEX42SpnbHg6lpcoygu9sjk+uD8+4HCJ5eBq4xSw1OsM9stWc
+          ihYhwuUIgiKAuoN44nx9ayssY6VOc0enhSIBVBmWVrTW2NJax9rhg3w0QovDHhGNNtiLhSVOM37a/3y5GXZ4cQCUl06zsw2MPYU/
+          gfilhsIRV7fQy7WjU9u/izAteoEd9PtfYMkHzNFl0eVWF3U1Zpz4FoxdovqmSOxfF1uxXbg87UQ4UyUiDHo4xruABR2ZhTs0MTJ1
+          vNnZaZWvuyxcAQZzEP4j0E0VlnH+7WfDzr7tXiy/4sze6EGWfmTl+pxZJKX1Tc2qXGHceXmrcbm6Wwu5zk1pPmc1+68bW4X57Ss1
+          nJ9ny4/YObGcBOHTeYzQRfHPiEJOJ+Nbg1w5zYF12Vfp4oDFpAMsDIHsZWMWlmy71VoiE3veEnPnX6hRSIjEBINNEoCQy9EnJfQE
+          7oEFlZAKoSQprBIhq9po1kwZCkvoSSbs9If4CV97Bs7j4MM8mvjP2PDIJIWt1bluM1iGme5zLH7LLEQiDdC7zTm2/eY+knav9LW+
+          RlNPl4GXiSR3YqDwUGbueLRTotwN6t5K6knPK0Z1doxFSmRZm5XbXF4K5puxGVsctVlw9o1dLIelaTegxg53WmKXolbKDY6LKeV/
+          HPcvj7r9vYP9k8vu4WE9ZaZl+mpK75Ci+39ZfGGehLJAPqKLqqtUIQLUAsaTEizi8hElvh9FjIwlAfXKWWQiwRzKCLOqu6hB6/dS
+          IbvSKawEp+rJIvZMXvCxNXn6t1B0A52tX4QLsZ7/qpoF/7WLlxVgYRNfWVVgxql5ju1fOVUoSZ4VOpqCOWTSPcsRwsMz5S7HrOy2
+          Zer1pXtJnbz2wGGpKPVcL3nY9OMzshdurGpI/ZxXG3GZ7Scp3b7E4DPtrib3vZ/ccvQfY66M1H1TNjjJjz7XVfEPjYfGv/8ts2W5
+          CQAA
+          B64
+          test -s app-src/app/src/main/java/inc/fun/joyride/brain/MindBrowser.kt
+      - name: Merge AgentLoop.kt
+        run: |
+          set -euo pipefail
+          mkdir -p app-src/app/src/main/java/inc/fun/joyride/brain
+          base64 -d <<'B64' | gzip -d > app-src/app/src/main/java/inc/fun/joyride/brain/AgentLoop.kt
+          H4sIAKp0MGsC/9U8224bSXbv+oqahrHutukWrd2xDXlsDyXTtsaypIj0eAc7C22xu8hus9nV6YsojldA8rR5y0uQAEEe8uABggB5
+          DfYp32LsD+QXcs6p6nuTkmeESSLAFlmXc6pOnXudUsSdOZ8J5oeO/YdpFv7Bfi9Xse8KexJzP9za8heRjFPGQzeWvmtzxxFJ4k/8
+          wE9XiYjPfUfYg2rjSDVea+JLkaRZLJ6LxIn9KPVl2JzmyDAVYWrv4++LdF33Af1q9s5iHnm+k9h7frrg0druE556zU4Js7LQDVob
+          yVI/sPd4Ih78ptl17oul/dxPooCvOvtqRKiT7Ui64iCcynxe+0CS+cr1z4U9Ur/f+aErl0k+XsYz+30iQ/ub0fHRII7LFdR6jifv
+          hVMQ6j0/57Yv7b1VKmjOcZZGWTpKY8EXtUG0a6C2k8UxEnx4IZwslXGBfy7TwA9hSCxhbCgSOxZJthD1/ovqgCRLIhG6+zx0RBDw
+          SSD2884Ns1yB1N3avnOHvQLiJvemsRAMeDhMWSBltMvmnC/YhKdc9nT73MtcaI5TzmLuiRm3t9gdxvY4j+9N4D8WySiLWMg9n/3l
+          b/6BJX48BQhelrJEhImfAr2ZGfHVAqBtwwpEKrYjniRLGbsWiwBCnM0RLruzvSWJxmyAqA9hRezDFoOfr7+VAQcyCnZO48PQD2fs
+          CZvyIBEdI5JURqfirzOQEeHWxkWxf85THBWU63sHS0lgWOAn6fHUNGC1Ro8ZetH4cZKtWCiX1BpwRwBnuCLGr2pHDNhTZjiWsOCP
+          kW8SR8k0wl9Z5LPID/EjIHfZQoaCUKUxD5Opgvjp4398+vFvP338p08fP376+F+fPv6bav33Tz/+3aePf/70458YDfnTp4//Ylhb
+          hBC4nfnJKN+QiQK/y4AZgU4W7Ky+VZuHK/aB4SA7kEsROyCTpkUqATRXYvqpxS63agRDDFr3mBaArkkSe1Jsu95hA7QUmZQ922Wp
+          F8slOwUy+QsxvHAEqS2zmEpU+0aJLEOtFcsgYWZN1i12fITsKFkkPDhtZLmRSIG/ZwlbCJA4Dr2MB7AvGmdXSQS6UohwDP/RHog8
+          msXwB5kiljIlgumt2thwEA6ctNgV7iUWoH1DZpgKJLGOEoIFrNMyajBB/gCkQreX+QGwjmkVI3BhSx7MzRD02C7rVG3PeswFcnm7
+          DNS1VVky/vhTRnPZkycszIKA/fGPiNIORDhLPfaUPej3+5Zecm0mLg60hwgK5j+S6RGAIHg2MsgzO5Vq5abVY9SsLUfF9FQHWTUM
+          +ANq2A/H+QCDGZYNHxem1doFrcX2E1jFXsDDuWnhXgipn+wHPhhcUHWVtqHrp9jUJElxmrCxls06BRVjWo8VjJlI90By3eQgHNFR
+          mnF7B0hNHqHGheUzA/RzJHhq0pEAOUCAxCB9I5PUfGB1EICIoOfnh1VbvPG7dBWJ3zODCVBUrDKm2DQN4lExxjA241GkTPlcmI/6
+          V6zJYF/Dmegvse3A4Yr4t3CUxYBeu/+7av/3YWM5l7VvUxkz0wfDzPoMxT/QjOSBLOyj3rRKCcAT2ccO07c017O77H4JvgRNc1A+
+          e6xf9mvRxDMrudL2p8RRoPYMc+5xHvhaG1iGhqgVnjatFX2ReMCO5LWUWuMZ6oj1RhjQoJSwe0+LZaXxqsGkpY7BYxoVuEztB9nP
+          hy8Gbw/HZ88PRieHg+96rHAd7FAsR7CMQIw9cDjcvANktM28yqY2NIv2Ne1xDfU+KM4J+LUd4kSgzkVM2hmJI8NRRhBNdFeCdA2C
+          EvgpDbPWwO6mUZdQTxYRUF85pvYSpPoVj90lj8VeNgUbqpdje7XWHtPNjgxkPIrAiFtXYkrkFDU3IHwG86KVqZGCcZr6M3tw+nLv
+          7BH89JSHcQ2ADg/II0HIz0BDp1fsN5+4hDkPd/qP6YsHX8BG257wZ14K7tiSbTP4vvTd1LMKhXQoOGik+9aVCPSu4KDA0o9oiaoJ
+          kPTYsse8HhxNdsX+Lq8+OC7Rzep0mc3NwBXh8BQWUYw8V5yE+v5Cxgue2t+cDF/22MN+j3BtBokCqj1t0so4w078H0AgwWb2r0E2
+          0gm2CB1QW4V9IzCpLDaJZlOPPDo+e3c6OLGUBkdTvR7JJXN46njMBJeg8JUsrVfyZROINYS/vI4Ev+B+AFGkCY0y3if/QzkY10Jz
+          WVHKn7vchntZ1bozFdqaEbgNabLLDsEz+eqE+/FXLwLJgSPp19OnYB2ymCOiNzhKUkhwf6dvNVy65NypenS1PneBXecOLlFmIDYQ
+          JSnt+0bAeTpJbXQE0S6Mx6C3Aket0wYjN+SOdxC64gJk/APze8y86DHwWStmoAB1AYAuQG7vg3M2BRl2F0p+T/wLYA8l6NEKBq3q
+          g5TQq1EtB8pHH7Bv0ULtBRz2WJoRrCFaaaajDogLKx0dhpWoBu73HHxK1s402CPqq7SYCBescPVISsAbDOVXb0M/fdphLmkenAue
+          BnKWXoXZsZrCpba566qlmWr1lj3Bvs+3ihqLsli5UTSt65lF1EkYFLrmbLeDes+aYoEksK4nr5qEPxv0Za+hfjqFEnGiYzqGOKAe
+          Uu6yPSkDwcOfFT2VYXkeB01hyMY4yFrXcUVMlIc/9KVzZMUhZ7/6VdH2QjpZAuJcxhw1/LrbKuHDoM/1fYtdV31fS7sHOWA/bZxj
+          14YuW9QchKv/fYL+bOrku7hBAiG7pjwGgJggwhNAXrWQPXOMRUMnv6rJdiRi2MQCWRz0YCct7cH++OD46Gz/8GD/dd3+AAxyiShf
+          alJAFTR9YPCR9sGZHWFCC8R/Mw7wSd++GR6Nz0bD8dl4+Nvx2f6rwelo+Fdvh0f7wx4lfbpUvt7i528qx9OjvVjr9IgECzCIItPZ
+          ZTohDSqIL0RFpXTmYyI00I4dqWT7Gx7C/3GdhFGEJIwWyBwHmG9CBQm4IHQmU5SY/TrRF+SqPKGZ9tSPk/Q4xqxHk+4EsQLoEGNq
+          TI5VA0s4FWALE/fS9JIvkXduBEmRmVuLJk9IAaQiD8V32S2cUM9G+ZS9KSh2yLMQvRZsBC/6RBHaJBrlZD8CIHVXtYFx7mWBQpvw
+          edrGq3CifX4R8FliKnT2i8PByzPko28Pxt+dHQ3fnY0Ho4qEODacZpyS+QDWMxWYVqhvvPYkbtZgd9fRk7ZjrYvzBYXPosacEHAE
+          oBsjfw9vc+wx2Dt0BNbxKUc2hX4bpaC5wKUnQmZSN9Kl6UcYKY8McH5Al+W+r05Fc1tGwNOpaVxg1kyS5wt+SCpZ2bWqdlnWY4LH
+          PMlmfMWNhlI0kqUfiW5sLTehgv7+Bvy1vt4mKDsboNT6IGj69Zd93Autd/1unFgGgdpOZwbQvLgPLjj8u9iB3zuYDFenQZjznKTr
+          x4J0HaX05TI0rHXOnpGps9I0+xIcc1gr/a8+P/yyP+2O64xATNPq5EeVaTvF5zWTY/T7q7N3KrMfXTGbnP/mqnGlOYBfd05te44N
+          lrm4j6eo6EufdionR2dTHN2G/KCBXuYZyh3tDz2Iwu+snRMNAR5n9Al2M/eY6yNfqKQozmITeVGqwJ6+KECRwPuA+jIMNEtnoKIJ
+          b2GjeqyGlXRZI4dqYESgxah0d7XdfBnICQ+6rGcRYBwe7w0Oz7QN3RuAX/A4h9mgjScX4qYQvTp+M0RECmYD0SSWS8BwlggeOx6h
+          fAOe0J5qtlVz/TzAI4lXbdJoQFORdsCh1jqYLA5aQJbcT/W26d6yogsTAfbQTUBWd/Js10FoAg/eh9D3DgXLh7jLOJu3NQYwQslp
+          8KXNZJQ6b61HXESgIgr+RB9xb6WMS+ds9kXuKIN2mXvaPHUNXZsDUjxNrPw5IIxAhrMzSovdmFXpsQdKqBE2I9hrdbIb89kvamBM
+          sw7nbt3iWNs7DdDVCav6hFVrwo0ZtId9oiCSZy3tiLJnc7EiAtK312JV5zDsbXIn6TEUo1yPvY2Dlh7rEjNXhkq7GM+Pj4YdHMbD
+          ZCniBovl5sTIwnkI5hJ2LgM1ufBy2rmFrWpgmgsPcXAlCrgyGv38PEMtAsT6gAmw5VpMT+rjr3U9e50rWURaKoU1t7Fk1v5vXMZS
+          eYCObuiQdNyBe9HXi8UN8w6mTGhCEalUp1jd97MxCzedQjNXQFd+HtZ4mGFOSMT7RVi/KA1xMoQuWG3TAkCnAP3IHojhcddJ3Mzt
+          5cYrSytHTCvaKkdV45LcPDVlpDMCUfzWlq1qBsNwVFlFLURUNmSrlb/57MxGkeapBiBtBDdwMV+m7ksNcFUCv2GLKvfc2meYsu1G
+          Fh4VeuW+uz6umoi32jHpWhJcFmqwUO+g0dunmwcq0Fmt0qmK0i/ihP4iDqgB8ReQObkpPKfD/eHReEReYA65gi2UqT/N00M3hfPo
+          eHzw4mB/gF8IcwNLBT9xVDvWoToKq+hW/h99qQc1pSwVhhi4JE/ALN6jq3gL3YQGwxWOQSXPAU7BVZolA17EdcJQlZBJ3vmpZxpe
+          mka4XmjXa8WWZHd7+xa6Gk2RiLNwH9MwdQRdeR6VHsqzRJq83x4M3/UKpRGK1H4b+6jmQSqyLkt3zWwTntRcJZBuZeWiL1EDHcdD
+          3NcHZrw9PVT0xVSXGlo4Nvg/FlUeZYuJiIXLnKJ47RgoPpqvWOLJ5b2Q+hMgM0WjgoGW4nPmeEL8IMC8zOAfxKhUCZkfWahh5vVw
+          WIJSXoiq4+p1G9GnTxvnqOrQFhnl5A9JDV4LTOPO9POcL0B6874UFvfgVT17+oT95v9HbZt5rTI2cGfaRXAWndzdJ6xS1PWgT+HG
+          T7lQ+TnOSn6aJdPnHB5I8PyB8xcLLC3eZRM/5GwBWMAJpM+DkwMQHswhgFeYxRwkUmG6w9S5PmErUQejJM7jfk9BYnPJJp54LwsR
+          qXpLNHVfzaypuJgvWyquHlHEDDkaxunTqxrcGnnBzcBr9ZNYTP0L0ICgdVGpJnMMl9t9ugC91RcFAmA3gqocN/4awhZu27d77PYX
+          t+vSB+rT9VGMeYS1yqEQoD+YzrVRhgv5Ik++US6TKo+xLHrNoCwyeo0wVEF9z/VA8gkAzAzOr2wlI95Tvxut5Zppvb9Lf5/f1iGh
+          a1d11Rx5XfKxlL8oym5sSO1blWnPhGrGQosyl99rJ+9Ng0qvVc64x8qqfjT6WdqdB7auXFMW5SQu1gNNN7wahNhaC6jE0gcs3EnV
+          1DW2cOXKsY3jKsdWPbJyeN7amFHzC1AimNp/JaVaka4kmyRKY36ZS8Yom5Jk4H1ZoUSbSEDSNQqGFltuwtEAq8c3m1/r5m581U1R
+          alkhrPlsa7aFbtw10tPGBowOWgpECYaisRZwH9RS8gixaxWDKTiO5m12e8326JTRMdFOBhw1YqJm3aLyjtJoVubgT9szsUEn1cqf
+          InJNb33wsYL30ma3PkTqKvTSWFPv0rCn6A9XS3fn0metELYJK7Xptk8k5qmYCThltVL2/ffuXXRX194VYeIg7aafxJSe1TnLT8WC
+          kkYtcpADqVwOdo91FGJSyRZNL3LFeq23wsL2aebJTxrHKyJuqriu84vKXbPrqiSd6m4nPtsqSsW1a4T7YcF4GyVLXSzo1XXcOFwB
+          uzMx2VH0oV2WbfZOxvNpgM9WcvccvIJHYBZdvgAyzyGEOhdoJedoV7wYH0N9+OCHsOHLS3TbE46v3gqHNgdX8TkAYEkr9Cw6Q58K
+          OR1klhFYV+GijwCMFIJvbBoFcKCxhm2/OX4+PDs5Pfh2MB4SkxWpWrIjxodLg3I+9GGrEss8F1OeBalZPUarfBzD6XkQoVtbptFj
+          SSogxGPFW7lmtSUnT65CFHAeMSWM7IKQai+OYkHPqVDIwNW5d9vS8KslAD+VMAKcasWmdfrgYiouvSq5Ma01KTg4uWsQhZjjqjCa
+          dtagDWbaC1Jegz5rqzByoFcUf1zxFKkVPCz8EBwdWrnO9mKo9KiV0M33h3EhDS5vEPxyG0YhRoamWa2PbhMrfVtdz3nqXr7iF6uT
+          Enj919NinfAFf+8p4nCVksOJdfNbeeZDUMv3MWjGyhcw9Xcvj/X95IN+f0NhVf05SrUQBYOoEyljrl5fesXLTJvJ8FDOGPrcahf4
+          MjPlKiCqvLsEdcTLWKp4Bagn6SeWqNDwzUbRi9XAUjqepyAyk55uLhGgmDN822l1hlkgETVJSHkyLyWBlrzLzPztIVAOi1B73dWt
+          5XJ2CxzVqbrKtEui0HZ+URgwh15kZKAlQKisdU8NjROqBaBIFKKzBAISektoYgsByh8F2RUHt3xvipcZjze8Lu1+w0IlZ+A/Q1yA
+          4l+Ku7KhbaMK7gNFNskKMCwM3apTEx1m2RhncMyeDAVzPA6+ksDQPX/Z60G0/BbMKWxVcVikmS2WPTpm9Y4XfCbNDzDeYHfbWF4V
+          fKiDSXz4CKd/LgA4z2IwvmJBb4nxMSSoIDEDrkJf1QGMrh/yFAjQv4c5dPWgA19sAuuFvW6EBId28vVFb8V4gvWAmG+nSfT2M0+k
+          +StRLMUV4HYjt2tUgGTC3UBaa/b1DQfvksf+trpAQBp6BE+yeknEdq2wgWWJUOyDC1lKD5Wle0+PUULaiS+nnMwcrZE8mYKmSoD4
+          cHRzH3bC5zxVspjQ6sEJX7N6fPnCJqAjQgCBNg9ZFfSTZgVoHIt4kV0UORV6pc0n+QEW1KLXst04jpBtMBTAN+AcrzWANnkhRUEH
+          Ss7yH4j5uC64WdgM2QZ2kKujOe6Hu0z7pAm92Q2dtVx3op+O58+pt4/HJ/odOcz0E956ba7wgJanI0TV955LYlC87FbskK6l5+tS
+          RNQ+aRLeb6u1LoF0Lkx+hXmN7Vf4CM9PPPX2WPcZXYnCzaIONIxbgq4WA6YKVWwTKCatAp7oV3WMQrkszox2NpDsMsjLfdt+0O+6
+          iUVVWlNq5UXeqZxTBEv3WDYb8LkXY1TCA7rUytEbnZERPvpDh6D1irJztN52XUN2B4ndtMTomh7TU5GYbsPPvbUVNkBg5BXyBWx2
+          4oP2A9bN3zPe+lDuUGVdd/Al9eX3+kYyV3jJLvgBEOJWn5db3dEekaQoAsj/Bsfm/fgLUORU3LGBHJVRXakk1W64wPi7NHL7fSRm
+          jyd0IL1buCyja8253fpJ7Ks/Wd3njY4fvm8qbDgeAnp0Oc4rVkPzbQgOB0ni418ZSLtJrsZRgNBIqqOrUuneNB2rWhLM1C+idGWW
+          N91V4GWagv5+BWkeFJue1gyFZ253ZT9IVBENimoF6bo6VLoCF4mT1x2jrw88aJRFOFiJXC0iJw6+/2DNy0bKRVT+hATCpvuIEjrw
+          raoX2vSGV1HV+Ms//+t///nvm84oyBTC3VDzRm5dxS9U6ygVUqd3K+c8v2gn8J/zIFIv9x//c+PSFMNqTVuL5qv5FCSVteEhbP1K
+          kR5dqqIpfM2rmRtDGb8aK6wDqJiTdFM1m6LLuKosSmPqFxD5qE7INbOipneOu6ZyQNu54cS1soNBZ0i/Mx//Ygoxne+2VEpcUcaP
+          UBlb1ylaVgHaw35/U8os57AHfc1aqnpD9JTXDD4YOQXoAV3HEF5iJQ7sAv/SSuMv1hQJqcut/wHANrTjRUoAAA==
+          B64
+          test -s app-src/app/src/main/java/inc/fun/joyride/brain/AgentLoop.kt
+      - name: Merge ApiBrainActivity.kt
+        run: |
+          set -euo pipefail
+          mkdir -p app-src/app/src/main/java/inc/fun/joyride/brain
+          base64 -d <<'B64' | gzip -d > app-src/app/src/main/java/inc/fun/joyride/brain/ApiBrainActivity.kt
+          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
+          B64
+          test -s app-src/app/src/main/java/inc/fun/joyride/brain/ApiBrainActivity.kt
+      - name: Merge patch v5 - ek icon, ChatGPT login band, Joyride theme
+        env:
+          VERSION_CODE: ${{ inputs.version_code }}
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          set -euo pipefail
+          cd app-src
+          mkdir -p app/src/main/assets/licenses
+          cp ../opensky-src/LICENSE app/src/main/assets/licenses/OPENSKY-LICENSE.txt
+          cp LICENSE app/src/main/assets/licenses/JOYRIDE-LICENSE.txt
+          python3 - <<'PYEOF'
+          import os, pathlib, re, sys
+          root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".")
+
+          # ---- Manifest: ek hi launcher icon (MainActivity), API screen app ke andar ----
+          m = root / "app/src/main/AndroidManifest.xml"; s = m.read_text()
+          assert "ApiBrainActivity" not in s
+          entry = ('<activity android:name=".brain.ApiBrainActivity" android:exported="false" '
+                   'android:theme="@style/App" android:label="Joyride"/>')
+          assert "</application>" in s
+          s = s.replace("</application>", entry + "</application>")
+          assert s.count("android.intent.category.LAUNCHER") == 1, "launcher icon ek hi hona chahiye"
+          m.write_text(s)
+
+          # ---- MainActivity: ChatGPT login ka koi raasta nahi, API screen andar ----
+          main = root / "app/src/main/java/inc/fun/joyride/MainActivity.kt"; s = main.read_text()
+          def rep(old, new, n=1):
+              global s
+              assert s.count(old) == n, (old[:70], s.count(old))
+              s = s.replace(old, new)
+
+          # 1) Shuruaat: sign-in gate hatao (bina key ke bhi SIGN_IN nahi khulega)
+          rep("            !login.signedIn -> Page.SIGN_IN\n", "")
+          # 2) Welcome ke baad seedha ACCESS setup (Joyride design waisa hi)
+          rep("                show(Page.SIGN_IN)\n            }\n            Page.SIGN_IN",
+              "                show(Page.ACCESS)\n            }\n            Page.SIGN_IN")
+          # 3) ACCESS se back: SIGN_IN nahi, WELCOME
+          rep("AccessStep.INTRO -> if (pendingStart) skip() else show(Page.SIGN_IN)",
+              "AccessStep.INTRO -> if (pendingStart) skip() else show(Page.WELCOME)")
+          # 4) Refresh gate: bina login ke SIGN_IN par dhakelna band
+          rep("""        if ((page == Page.ACCESS || page == Page.HOME) && !login.signedIn && !live) {
+                      pendingStart = false
+                      controlsWait.deadline = 0L
+                      return show(Page.SIGN_IN)
+                  }
+          """, "")
+          # 5) Home ka bada button / widget: ChatGPT voice nahi, app ke andar API agent screen
+          rep("""    private fun startVoice() {
+                  if (page != Page.HOME || accessDenied || signing || live || pendingStart) return
+                  offerWidget = false
+                  message = ""
+                  if (!login.signedIn) return show(Page.SIGN_IN)
+                  pendingStart = true
+                  controlsWait.begin(SystemClock.uptimeMillis())
+                  refresh()
+              }""",
+          """    private fun openBrain() {
+                  startActivity(Intent(this, inc.`fun`.joyride.brain.ApiBrainActivity::class.java)
+                      .putExtra("autoVoice", widgetStart))
+              }
+
+              private fun startVoice() {
+                  if (page != Page.HOME || live) return
+                  offerWidget = false
+                  message = ""
+                  openBrain()
+              }""")
+          # 6) Options menu: Switch account / Sign out hatao, API Brain andar se khule
+          rep("""        if (!accessDenied) options.menu.add(R.string.switch_account).setOnMenuItemClickListener {
+                      signIn()
+                      true
+                  }
+                  options.menu.add(R.string.sign_out).setOnMenuItemClickListener {
+                      accessDenied = false
+                      awaitingLogin = false
+                      login.signOut()
+                      setup.edit().remove("finished").apply()
+                      message = ""
+                      show(Page.SIGN_IN)
+                      true
+                  }""",
+          """        options.menu.add("API key / Agent").setOnMenuItemClickListener {
+                      openBrain()
+                      true
+                  }""")
+          # 7) Pehli baar HOME aate hi, key na ho to API screen app ke andar khud khule (ek baar)
+          rep("        container.scrollTo(0, 0)",
+          """        container.scrollTo(0, 0)
+                  if (next == Page.HOME && !inc.`fun`.joyride.brain.ApiBrain.configured(this) &&
+                      !setup.getBoolean("brainOpened", false)) {
+                      setup.edit().putBoolean("brainOpened", true).apply()
+                      openBrain()
+                  }""")
+          # 8) Dikhne wala ChatGPT text bhi hatao (unreachable page me bhi nahi)
+          rep('val title = "I\'m powered by ChatGPT"', 'val title = "API key se chalta hai"')
+          rep('if (login.signedIn) "Continue" else "Sign in with ChatGPT"',
+              'if (login.signedIn) "Continue" else "API key lagao"')
+          # Pakka jaanch: SIGN_IN page par jaane ka koi raasta bacha hi nahi
+          assert "show(Page.SIGN_IN)" not in s, "SIGN_IN route bacha hai"
+          assert "Sign in with ChatGPT" not in s
+          main.write_text(s)
+
+          # ---- Version ----
+          g = root / "app/build.gradle.kts"; s = g.read_text()
+          s, n1 = re.subn(r'versionCode = \d+', 'versionCode = ' + os.environ["VERSION_CODE"], s)
+          s, n2 = re.subn(r'versionName = "[^"]*"', 'versionName = "' + os.environ["VERSION_NAME"] + '"', s)
+          assert n1 == 1 and n2 == 1, (n1, n2)
+          g.write_text(s)
+          # Manifest: apna local server (Ollama/LM Studio http) + app list (open_app)
+          s2 = m.read_text()
+          s2 = s2.replace('android:usesCleartextTraffic="false"', 'android:usesCleartextTraffic="true"')
+          if "android.intent.category.LAUNCHER" not in s2.split("</queries>")[0]:
+              s2 = s2.replace("</queries>", "<intent><action android:name=\"android.intent.action.MAIN\"/><category android:name=\"android.intent.category.LAUNCHER\"/></intent></queries>")
+          m.write_text(s2)
+          print("v5 patch OK: ek icon, ChatGPT login route band, API screen andar")
+          PYEOF
+          test "$(grep -c LAUNCHER app/src/main/AndroidManifest.xml)" = "2"
+          grep -q 'ApiBrainActivity" android:exported="false"' app/src/main/AndroidManifest.xml
+          ! grep -q "show(Page.SIGN_IN)" app/src/main/java/inc/fun/joyride/MainActivity.kt
+          ! grep -q "Sign in with ChatGPT" app/src/main/java/inc/fun/joyride/MainActivity.kt
+          grep -q "openBrain" app/src/main/java/inc/fun/joyride/MainActivity.kt
+          ls -la app/src/main/java/inc/fun/joyride/brain/
+      - name: Preflight - sab kuchh pehle jaancho
+        run: |
+          set -euo pipefail
+          cd app-src
+          for f in app/src/main/java/inc/fun/joyride/brain/*.kt; do
+            python3 -c "import sys; s=open(sys.argv[1]).read(); assert s.count('{')==s.count('}'), sys.argv[1]; print('braces OK', sys.argv[1])" "$f"
+          done
+          grep -q "chat/completions" app/src/main/java/inc/fun/joyride/brain/ApiBrain.kt
+          grep -q "MindBrowser" app/src/main/java/inc/fun/joyride/brain/AgentLoop.kt
+          grep -q "isSensitive" app/src/main/java/inc/fun/joyride/brain/AgentLoop.kt
+          python3 -c "import xml.etree.ElementTree as ET; ET.parse('app/src/main/AndroidManifest.xml'); print('manifest XML OK')"
+          test "$(grep -c LAUNCHER app/src/main/AndroidManifest.xml)" = "2"
+          ! grep -q "show(Page.SIGN_IN)" app/src/main/java/inc/fun/joyride/MainActivity.kt
+          grep -q "localCommand" app/src/main/java/inc/fun/joyride/brain/AgentLoop.kt
+          grep -q "runWorkflow" app/src/main/java/inc/fun/joyride/brain/AgentLoop.kt
+          grep -q "tap_text" app/src/main/java/inc/fun/joyride/brain/ApiBrain.kt
+          grep -q "0xffe6e6e6" app/src/main/java/inc/fun/joyride/brain/ApiBrainActivity.kt
+          grep -q "0xff459dff" app/src/main/java/inc/fun/joyride/brain/ApiBrainActivity.kt
+          echo "ek icon + ChatGPT login band + Joyride theme + local commands/workflows: OK"
+          ./gradlew --version
+      - name: Signing key (secret ho to wahi, warna nayi)
+        env:
+          KS_B64: ${{ secrets.JOYSKY_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.JOYSKY_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KS_B64" ]; then
+            printf '%s' "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "SKYDROID_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -keystore "$RUNNER_TEMP/release.keystore" -alias skydroid \
+              -keyalg RSA -keysize 2048 -validity 10000 -storepass joyride-opensky \
+              -keypass joyride-opensky -dname "CN=Joyride OpenSky, O=Joyride OpenSky, C=IN"
+            echo "SKYDROID_PASSWORD=joyride-opensky" >> "$GITHUB_ENV"
+            echo "::warning::Nayi signing key bani hai - update ke liye JOYSKY_KEYSTORE_BASE64 secret set karo"
+          fi
+          echo "SKYDROID_STORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+      - name: Build release APK
+        working-directory: app-src
+        run: ./gradlew :app:assembleRelease --stacktrace
+      - name: Sign check + artifact
+        env:
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          set -euo pipefail
+          APK=$(find app-src/app/build/outputs/apk/release -name "*.apk" | head -1)
+          test -n "$APK"
+          echo "APK=$APK"; ls -lh "$APK"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs "$APK" || echo "UNSIGNED_OR_DEBUG_CHECK"
+          mkdir -p out && cp "$APK" "out/joyride-opensky-$VERSION_NAME.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: joyride-opensky-apk
+          path: out/*.apk
+          if-no-files-found: error
+      - name: GitHub Release
+        if: ${{ inputs.release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: joysky-v${{ inputs.version_name }}
+          name: Joyride+OpenSky ${{ inputs.version_name }}
+          files: out/*.apk
+          make_latest: "false"
+          body: |
+            Joyride (Android core + design) + OpenSky (API dimag) merge.
+            Ek hi app icon. ChatGPT login bilkul nahi - API key app ke andar lagao (Gemini/OpenRouter/DeepSeek/OpenAI/apna server).
+            Joyride theme screen, hands-free agent, bina-key local commands, workflows, numbered controls, mind-browser, sensitive kadam par hi poochhta hai.
+            Dono original MIT licence app ke andar rakhe hain.
